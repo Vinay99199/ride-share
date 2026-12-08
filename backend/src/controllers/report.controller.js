@@ -71,7 +71,10 @@ export const createReportController = ({
     const report = await ReportModel.create({
       user: req.user._id,
       booking: booking._id,
+      ride: ride._id,
+      organization: ride.organization,
       type: body.type,
+      category: body.type,
       description: body.description.trim(),
     });
     return res.status(201).json({

@@ -293,7 +293,7 @@ const BookingsPage = () => {
         </>
       ) : (
         <EmptyState
-          illustration="bookings"
+          photo="passengerJourney"
           title={total ? "No bookings on this page" : "No bookings found"}
           description={status !== "all" || appliedSearch ? "Try clearing or changing your filters." : "Search for a ride and request a seat to see it here."}
           action={status !== "all" || appliedSearch

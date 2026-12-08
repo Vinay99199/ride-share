@@ -71,6 +71,9 @@ test("admin user search is constrained to the administrator's organization", asy
       },
       countDocuments: async () => 0,
     },
+    MembershipModel: {
+      find: () => query([]),
+    },
       logger: { error() {} },
   });
   const res = response();
@@ -267,31 +270,11 @@ test("SuperAdmin role changes are validated, scoped to the target, and audited",
   assert.equal(selfChange.statusCode, 403);
 });
 
-test("SuperAdmin can unassign an organization administrator", async () => {
-  const organization = {
-    _id: organizationId,
-    name: "Example College",
-    type: "college",
-    allowedDomains: ["example.edu"],
-    adminId: userId,
-    isActive: true,
-  };
-  let update;
+test("SuperAdmin cannot directly unassign an organization administrator through profile editing", async () => {
+  let reads = 0;
   const controller = createAdminPanelController({
-    ...auditedDependencies(),
-    mongoose: {
-      isValidObjectId: () => true,
-      startSession: async () => ({
-        withTransaction: async (operation) => operation(),
-        endSession: async () => {},
-      }),
-    },
     OrganizationModel: {
-      findById: () => query(organization),
-      findOneAndUpdate: (_filter, updateData, options) => {
-        update = { updateData, options };
-        return query({ ...organization, adminId: undefined });
-      },
+      findById: () => { reads += 1; return query(null); },
     },
     logger: { error() {} },
   });
@@ -304,9 +287,8 @@ test("SuperAdmin can unassign an organization administrator", async () => {
     },
     res
   );
-  assert.equal(res.statusCode, 200);
-  assert.deepEqual(update.updateData.$unset, { adminId: 1 });
-  assert.ok(update.options.session);
+  assert.equal(res.statusCode, 400);
+  assert.equal(reads, 0);
 });
 
 test("superadmin middleware denies organization administrators", () => {

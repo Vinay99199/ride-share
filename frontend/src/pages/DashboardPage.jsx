@@ -4,6 +4,7 @@ import { bookingsApi } from "../api/bookings";
 import { errorMessage } from "../api/client";
 import { notificationsApi } from "../api/notifications";
 import LocationPicker from "../components/LocationPicker";
+import OrganizationMembershipPanel from "../components/OrganizationMembershipPanel";
 import { useAuth } from "../context/AuthContext";
 import { useSocket } from "../context/SocketContext";
 import {
@@ -59,6 +60,10 @@ const DashboardPage = () => {
   }, [loadDashboard]);
 
   const stats = dashboard?.stats ?? {};
+  const averageRatingGiven = Number(stats.averageRatingGiven);
+  const averageRatingGivenLabel = Number.isFinite(averageRatingGiven)
+    ? `Average ${averageRatingGiven.toFixed(2)} / 5`
+    : "Not rated yet";
 
   const searchRides = (event) => {
     event.preventDefault();
@@ -189,7 +194,7 @@ const DashboardPage = () => {
             <Link className="stat-card stat-card-link" to="/live-tracking"><span>ACTIVE RIDES</span><strong>{stats.activeRides}</strong><small>Track a current trip <b>→</b></small></Link>
             <Link className="stat-card stat-card-link" to="/bookings?status=completed"><span>COMPLETED</span><strong>{stats.completedRides}</strong><small>{stats.totalRidesTravelled} rides travelled <b>→</b></small></Link>
             <Link className="stat-card stat-card-link" to="/bookings?status=cancelled"><span>CANCELLED / REJECTED</span><strong>{stats.cancelledOrRejectedBookings}</strong><small>Booking and ride outcomes <b>→</b></small></Link>
-            <Link className="stat-card stat-card-link" to="/ratings"><span>REVIEWS GIVEN</span><strong>{stats.reviewsGiven}</strong><small>Average {Number(stats.averageRatingGiven).toFixed(2)} / 5 <b>→</b></small></Link>
+            <Link className="stat-card stat-card-link" to="/ratings"><span>REVIEWS GIVEN</span><strong>{stats.reviewsGiven}</strong><small>{averageRatingGivenLabel} <b>→</b></small></Link>
             <Link className="stat-card stat-card-link" to="/notifications"><span>UNREAD UPDATES</span><strong>{unreadCount}</strong><small>View notifications <b>→</b></small></Link>
           </div>
 
@@ -223,7 +228,7 @@ const DashboardPage = () => {
                   ))}
                 </div>
               ) : (
-                <EmptyState illustration="bookings" title="No bookings yet" description="Find a ride and request a seat to see your journey activity here." action={<Link className="text-link" to="/rides">Search rides →</Link>} />
+                <EmptyState photo="passengerJourney" title="No bookings yet" description="Find a ride and request a seat to see your journey activity here." action={<Link className="text-link" to="/rides">Search rides →</Link>} />
               )}
             </Panel>
             <Panel title="Recent notifications" action={<Link className="text-link" to="/notifications">All updates →</Link>}>
@@ -243,6 +248,7 @@ const DashboardPage = () => {
               )}
             </Panel>
           </div>
+          <OrganizationMembershipPanel />
         </>
       )}
     </div>

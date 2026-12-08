@@ -143,7 +143,7 @@ const DriverBookingsPage = () => {
         </div>
       ) : (
         <EmptyState
-          illustration="bookings"
+          photo="employeeCommute"
           title="No active booking requests"
           description="Pending requests and confirmed passengers for your rides will appear here."
         />

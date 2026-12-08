@@ -99,21 +99,43 @@ export const EmptyState = ({
   description,
   action,
   illustration = "rides",
+  photo,
 }) => {
   const { t } = useTranslation();
   return (
   <div className="empty-state">
-    <Illustration
-      kind={illustration}
-      className="empty-state-illustration"
-      decorative
-    />
+    {photo ? (
+      <figure className="empty-state-photo-wrap">
+        <PhotoImage
+          kind={photo}
+          className="empty-state-photo"
+          sizes="(max-width: 760px) 70vw, 220px"
+          decorative
+        />
+        <figcaption>Illustrative photography</figcaption>
+      </figure>
+    ) : (
+      <Illustration
+        kind={illustration}
+        className="empty-state-illustration"
+        decorative
+      />
+    )}
     <h3>{translateStaticCopy(t, title)}</h3>
     {description && <p>{translateStaticCopy(t, description)}</p>}
     {action}
   </div>
   );
 };
+
+export const Table = ({ headings = [], children }) => (
+  <div className="admin-table-wrap">
+    <table className="admin-table">
+      <thead><tr>{headings.map((heading) => <th key={heading}>{heading}</th>)}</tr></thead>
+      <tbody>{children}</tbody>
+    </table>
+  </div>
+);
 
 export const Status = ({ value }) => {
   const { t } = useTranslation();
@@ -139,10 +161,10 @@ export const Stars = ({ value = 0 }) => (
   </span>
 );
 
-export const Panel = ({ title, action, children, className = "" }) => {
+export const Panel = ({ title, action, children, className = "", id }) => {
   const { t } = useTranslation();
   return (
-    <section className={`panel ${className}`}>
+    <section id={id} className={`panel ${className}`}>
       {(title || action) && (
         <div className="panel-heading">
           {title && <h2>{translateStaticCopy(t, title)}</h2>}
@@ -195,7 +217,7 @@ const FIELD_LABEL_KEYS = {
   "Driving licence number": "drivingLicenceNumber",
   "Vehicle registration number": "vehicleRegistrationNumber",
   "Search name, email or phone": "searchNameEmailPhone",
-  "Search name, city or domain": "searchNameCityDomain",
+  "Search organization name or city": "searchOrganizationNameOrCity",
 };
 
 const getTranslatedFieldLabel = (label, t) => {
@@ -217,8 +239,51 @@ export const Field = ({ label, hint, ...props }) => {
   return (
     <label className="field">
       <span>{translatedLabel}</span>
-      <input {...translatedProps} />
+      {props.as === "textarea" ? (
+        <textarea
+          {...Object.fromEntries(Object.entries(translatedProps).filter(([key]) => key !== "as"))}
+        />
+      ) : (
+        <input {...Object.fromEntries(Object.entries(translatedProps).filter(([key]) => key !== "as"))} />
+      )}
       {translatedHint && <small>{translatedHint}</small>}
+    </label>
+  );
+};
+
+export const PasswordField = ({
+  label,
+  visibilityLabel = label,
+  hint,
+  error,
+  visible,
+  onToggleVisibility,
+  ...props
+}) => {
+  const { t } = useTranslation();
+  const translatedLabel = getTranslatedFieldLabel(label, t);
+  const translatedHint = translateStaticCopy(t, hint);
+  return (
+    <label className="field">
+      <span>{translatedLabel}</span>
+      <span className="password-input-wrap">
+        <input
+          {...props}
+          type={visible ? "text" : "password"}
+          autoComplete={props.autoComplete || "new-password"}
+        />
+        <button
+          className="password-visibility-toggle"
+          type="button"
+          aria-label={`${visible ? "Hide" : "Show"} ${visibilityLabel.toLowerCase()}`}
+          aria-pressed={visible}
+          onClick={onToggleVisibility}
+        >
+          {visible ? "Hide" : "Show"}
+        </button>
+      </span>
+      {translatedHint && <small>{translatedHint}</small>}
+      {error && <small className="password-confirmation-error" role="alert">{error}</small>}
     </label>
   );
 };

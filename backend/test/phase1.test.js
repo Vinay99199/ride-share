@@ -71,7 +71,11 @@ const organizationModel = (ownedIds = []) => ({
     ownedIds.some((id) => String(id) === String(filter._id)),
 });
 
-test("admin middleware accepts only organization and super administrators", () => {
+test("admin middleware denies unauthenticated and non-admin users", () => {
+  const unauthenticated = response();
+  admin({}, unauthenticated, () => assert.fail("must deny"));
+  assert.equal(unauthenticated.statusCode, 403);
+
   const denied = response();
   admin({ user: { role: "user" } }, denied, () => assert.fail("must deny"));
   assert.equal(denied.statusCode, 403);
@@ -185,6 +189,7 @@ test("driver applications can be resubmitted only after rejection", async () => 
     ["rejected", 201, 1],
   ]) {
     let creates = 0;
+    const notifications = [];
     const controller = createDriverApplicationController({
       DriverApplicationModel: {
         findOne: () =>
@@ -197,6 +202,9 @@ test("driver applications can be resubmitted only after rejection", async () => 
             createdAt: submittedAt,
           };
         },
+      },
+      notifications: {
+        notifyAfterCommit: async (items) => notifications.push(...items),
       },
       logger: { error() {} },
     });
@@ -214,6 +222,11 @@ test("driver applications can be resubmitted only after rejection", async () => 
     );
     assert.equal(res.statusCode, expectedStatus);
     assert.equal(creates, expectedCreates);
+    assert.equal(notifications.length, expectedCreates);
+    if (expectedCreates) {
+      assert.equal(notifications[0].type, "driver_application_submitted");
+      assert.equal(String(notifications[0].recipient), userId);
+    }
   }
 });
 
@@ -251,8 +264,16 @@ test("identity submission accepts minimal metadata and never accepts a client st
     organization: organizationId,
   };
   const updates = [];
+  const notifications = [];
+  const platformOwnerId = "65a1234567890abcdef49998";
   const controller = createIdentityVerificationController({
-    notifications: noNotifications,
+    notifications: {
+      notifyAfterCommit: async (items) => notifications.push(...items),
+    },
+    platformOwnerRecipients: async (applicantId) => [
+      { _id: applicantId },
+      { _id: platformOwnerId },
+    ],
     UserModel: {
       findById: () => query(user),
       findOneAndUpdate: (filter, update) => {
@@ -318,6 +339,12 @@ test("identity submission accepts minimal metadata and never accepts a client st
   assert.equal(user.verificationStatus, "pending");
   assert.equal(updates[0].filter._id, userId);
   assert.equal(res.body.verification.documentLast4, "A123");
+  assert.equal(notifications.length, 2);
+  assert.equal(notifications[0].type, "identity_verification_submitted");
+  assert.equal(String(notifications[0].recipient), userId);
+  assert.equal(notifications[1].type, "identity_verification_submitted");
+  assert.equal(notifications[1].recipient, platformOwnerId);
+  assert.equal(notifications[1].message.includes("A123"), false);
 });
 
 test("identity reads distinguish not submitted and prevent own or cross-organization review", async () => {
@@ -387,7 +414,7 @@ test("identity reads distinguish not submitted and prevent own or cross-organiza
   assert.equal(updateCount, 0);
 });
 
-test("superadmin review works platform-wide while organization admins remain scoped", async () => {
+test("Platform Owner review works platform-wide while organization admins are denied", async () => {
   assert.deepEqual(
     await getAdminOrganizationIds(
       { _id: userId, role: "organizationAdmin" },
@@ -414,20 +441,27 @@ test("superadmin review works platform-wide while organization admins remain sco
     verificationStatus: "pending",
     identityVerification: { submittedAt },
   };
+  let reviewFilter;
+  let reviewUpdate;
+  const auditLogs = [];
   const controller = createIdentityVerificationController({
     ...auditDependencies(),
     notifications: noNotifications,
     UserModel: {
       findById: () => query(applicant),
-      findOneAndUpdate: (_filter, update) =>
-        query({
+      findOneAndUpdate: (filter, update) => {
+        reviewFilter = filter;
+        reviewUpdate = update.$set;
+        return query({
           _id: secondUserId,
           verificationStatus: update.$set.verificationStatus,
-        }),
+        });
+      },
     },
-    OrganizationModel: {
-      exists: async () => {
-        assert.fail("SuperAdmin should not require an organization link");
+    AuditLogModel: {
+      create: async (entries) => {
+        auditLogs.push(...entries);
+        return entries;
       },
     },
     logger: { error() {} },
@@ -443,6 +477,40 @@ test("superadmin review works platform-wide while organization admins remain sco
   );
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.verification.status, "verified");
+  assert.equal(reviewFilter._id, secondUserId);
+  assert.equal(reviewFilter.organization, undefined);
+  assert.equal(reviewFilter.verificationStatus, "pending");
+  assert.equal(reviewUpdate.verificationStatus, "verified");
+  assert.equal(reviewUpdate["identityVerification.reviewedBy"], userId);
+  assert.ok(reviewUpdate["identityVerification.reviewedAt"] instanceof Date);
+  assert.equal(auditLogs.length, 1);
+  assert.equal(auditLogs[0].admin, userId);
+  assert.equal(auditLogs[0].organization, undefined);
+  assert.equal(auditLogs[0].action, "identityVerification.review");
+  assert.equal(auditLogs[0].entityType, "identityVerification");
+  assert.equal(auditLogs[0].entityId, secondUserId);
+  assert.equal(auditLogs[0].previousStatus, "pending");
+  assert.equal(auditLogs[0].newStatus, "verified");
+});
+
+test("identity review rejects invalid application IDs before loading an applicant", async () => {
+  const controller = createIdentityVerificationController({
+    UserModel: {
+      findById: () => assert.fail("Invalid IDs must not query applicants"),
+    },
+    logger: { error() {} },
+  });
+  const res = response();
+  await controller.reviewVerification(
+    {
+      user: { _id: userId, role: "superAdmin" },
+      params: { verificationId: "not-an-object-id" },
+      body: { status: "verified" },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.message, "Invalid verification ID");
 });
 
 test("identity rejection records a reason without changing driver application status", async () => {

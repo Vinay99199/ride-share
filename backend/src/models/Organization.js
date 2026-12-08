@@ -17,6 +17,11 @@ const organizationSchema = new mongoose.Schema(
         "institute",
         "school",
         "institution",
+        "it_company",
+        "startup",
+        "government",
+        "private_institution",
+        "educational_institution",
         "other",
       ],
       required: true,
@@ -27,6 +32,9 @@ const organizationSchema = new mongoose.Schema(
       trim: true,
       maxlength: 40,
     },
+    description: { type: String, trim: true, maxlength: 2000 },
+    logoUrl: { type: String, trim: true, maxlength: 2048 },
+    supportEmail: { type: String, lowercase: true, trim: true, maxlength: 254 },
 
     city: {
       type: String,
@@ -73,7 +81,7 @@ const organizationSchema = new mongoose.Schema(
 
     approvalStatus: {
       type: String,
-      enum: ["pending", "approved", "rejected"],
+      enum: ["pending", "under_review", "additional_information_required", "approved", "rejected", "suspended"],
       default: "approved",
       required: true,
     },
@@ -101,6 +109,45 @@ const organizationSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
       maxlength: 254,
+    },
+    officialEmailVerifiedAt: {
+      type: Date,
+    },
+    organizationCode: {
+      type: String,
+      uppercase: true,
+      trim: true,
+      maxlength: 64,
+      match: /^[A-Z0-9][A-Z0-9_-]{2,63}$/,
+    },
+    organizationCodeHash: {
+      type: String,
+      select: false,
+    },
+    membershipCodeHash: {
+      type: String,
+      select: false,
+    },
+    pendingOrganizationCodeHash: {
+      type: String,
+      select: false,
+    },
+    legacyOrganizationCodeHash: {
+      type: String,
+      select: false,
+    },
+    organizationCodeAccessEnabled: {
+      type: Boolean,
+      default: false,
+      required: true,
+    },
+    organizationPasswordHash: {
+      type: String,
+      select: false,
+    },
+    requirePasswordChange: {
+      type: Boolean,
+      default: false,
     },
 
     contactPerson: {
@@ -156,6 +203,11 @@ const organizationSchema = new mongoose.Schema(
 
 organizationSchema.index({ isActive: 1, name: 1 });
 organizationSchema.index({ approvalStatus: 1, isActive: 1 });
+organizationSchema.index({ organizationCode: 1 }, { unique: true, sparse: true });
+organizationSchema.index({ organizationCodeHash: 1 }, { unique: true, sparse: true });
+organizationSchema.index({ membershipCodeHash: 1 }, { unique: true, sparse: true });
+organizationSchema.index({ pendingOrganizationCodeHash: 1 }, { unique: true, sparse: true });
+organizationSchema.index({ legacyOrganizationCodeHash: 1 }, { unique: true, sparse: true });
 
 const Organization = mongoose.model("Organization", organizationSchema);
 

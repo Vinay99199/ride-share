@@ -2,7 +2,7 @@
 
 A full-stack ride-sharing web application for passengers, approved drivers, and verified organizations.
 
-New accounts choose one of three public roles at registration. Existing records with the legacy `user` role remain supported as passenger accounts; an already-approved legacy driver application can continue to grant driver access.
+New accounts choose the public Passenger or Driver role at registration. Existing records with the legacy `user` role remain supported as passenger accounts; an already-approved legacy driver application can continue to grant driver access.
 
 ## Features
 
@@ -10,7 +10,7 @@ New accounts choose one of three public roles at registration. Existing records 
 
 * User registration and login
 * JWT-based authentication
-* Bearer tokens held in browser `sessionStorage` by the frontend
+* Short-lived bearer access tokens with rotating refresh tokens in secure HttpOnly cookies
 * Role- and approval-based access control
 * Protected routes for authenticated users
 
@@ -49,6 +49,7 @@ Only accounts with role `driver` (or compatible legacy `user` accounts that alre
 Drivers can:
 
 * Create rides
+* Edit scheduled rides before bookings are active
 * Specify available seats
 * Manage their rides
 * Manage seat availability
@@ -58,17 +59,27 @@ Approved drivers can explicitly start rides and share live location with confirm
 
 ### Organization
 
-Colleges, universities, companies, and institutions can register a distinct Organization account. The account is linked to an Organization record with an independent `approvalStatus` (`pending`, `approved`, or `rejected`). Organization approval does not grant administrator permissions. A SuperAdmin must separately assign an existing `organizationAdmin` account to the organization; that assignment is audited and is the source of organization-scoped management access.
+Organization creation is not publicly available. The Platform Owner creates organizations in `/platform-control/organization-setup` after one-time verification of the official email. The generated Organization Code is stored as a keyed hash and delivered only to that verified address. Main Admins sign in at `/organization-access` with the Organization Code and verified official email, then complete a single-use email OTP (five-minute expiry, five-attempt limit, resend cooldown). Organization Membership Codes are separate. Legacy organizations can migrate by having the Platform Owner verify the official email and reissue the Organization Code; existing password hashes are preserved but cannot be used to sign in.
 
 ### Admin
 
 Administrators use a role-scoped admin panel:
 
-* `organizationAdmin` can review records and manage public member accounts in approved organizations assigned through `Organization.adminId`.
-* `superAdmin` has platform-wide access, can create/update organizations, review organization verification, and assign audited account roles.
+* `organizationAdmin` can review records and manage public member accounts only in their assigned organization.
+* `superAdmin` has platform-wide access through Platform Control, including owner-only organization setup and audited organization maintenance.
 * Both can review driver and identity applications, monitor scoped rides/bookings/reports/reviews, view analytics, and inspect audit history.
 
 Admin access is verified by backend JWT middleware; frontend navigation and route guards are not the authorization boundary.
+
+Super Admin sign-in is available only at `/platform-control/login` and through its role-restricted API endpoint. Public registration accepts Passenger/Driver accounts only, and the public login endpoint rejects Super Admin credentials. Provision the first platform owner with the one-time backend bootstrap command; privileged role changes remain authenticated and audited. Platform and organization dashboards continue using backend role and organization-scope checks.
+
+The browser retains only the short-lived access token for API calls. The refresh token is an opaque, rotated, revocable HttpOnly cookie; sign-out revokes the current session, and **Sign out from all devices** revokes all refresh sessions.
+
+Platform owners can optionally enable authenticator-app TOTP in **Settings → Two-factor authentication**. Configure a stable, random 32-byte `MFA_ENCRYPTION_KEY` (64 hexadecimal characters) in the backend environment before enabling it. Save the one-time recovery codes securely; they are stored only as hashes. Keep the encryption key backed up because losing it prevents decrypting enrolled authenticator secrets.
+
+### Platform identity verification
+
+Identity verification is managed only by the Platform Owner in Platform Control → Identity Management. The owner can review pending applications, approve or reject with a reason, inspect prior decisions, and open identity-specific audit logs. The backend enforces Platform Owner access; organization administrators and Sub-admins cannot list or decide identity applications. Self-review is denied, including for the bootstrap Platform Owner. No separate Identity Reviewer login, provisioning, or MFA workflow is available. Existing reviewer user records and historical decisions/audit entries are preserved, but legacy reviewer accounts cannot sign in or refresh sessions. Identity decisions expose only submitted metadata; the application does not store document images or full document numbers.
 
 ## How the Application Works
 
@@ -94,9 +105,9 @@ Account
       │
       └── Rejected / pending: driver status page only
  └── Organization account
-      ├── Email OTP verification
-      ├── Organization verification review
-      └── Admin permissions assigned separately by SuperAdmin
+      ├── Created by the Platform Owner
+      ├── Official login email verified by one-time OTP
+      └── Main administrator signs in with Organization Code, verified official email, and email OTP
 ```
 
 ## Tech Stack
@@ -138,36 +149,50 @@ Copy `frontend/.env.example` to `frontend/.env` and set:
 | `VITE_SOCKET_URL` | Existing backend Socket.IO server URL |
 | `VITE_MAP_TILE_URL` | Optional OpenStreetMap street-tile template; Esri World Imagery is the default layer |
 
-The login token is held in `sessionStorage` and sent as a bearer token; passwords are not persisted. Logout calls the backend to revoke the current token before clearing local state. Only non-secret public URLs belong in `VITE_*` variables. The default OpenStreetMap tile provider receives map-tile requests; deploy with a suitable self-hosted/provider tile URL if your location-privacy or usage requirements need it.
+The short-lived access token is held in browser storage and sent as a bearer token; passwords and refresh tokens are not stored in browser storage. The refresh token is an HttpOnly cookie managed by the backend. Logout calls the backend to revoke the current session before clearing local state. Only non-secret public URLs belong in `VITE_*` variables. The default OpenStreetMap tile provider receives map-tile requests; deploy with a suitable self-hosted/provider tile URL if your location-privacy or usage requirements need it.
+
+### Provision the first platform owner
+
+Set `PLATFORM_OWNER_NAME`, `PLATFORM_OWNER_EMAIL`, `PLATFORM_OWNER_PHONE`, and a strong `PLATFORM_OWNER_PASSWORD` in the ignored backend `.env` file, then run `npm run bootstrap:platform-owner` from `backend`. The command hashes the password, creates one active Super Admin, and records a one-time bootstrap claim. It refuses to run if a Super Admin or prior bootstrap claim exists; it does not create a public signup route. Remove the one-time owner values from `.env` after successful provisioning. Never put these credentials in frontend variables or source control.
+
+### Safely reset the reviewed test data
+
+The test-data reset script is scoped to the three reviewed test accounts, their ten refresh sessions, and two audit records. It preserves the KIT application and clears only its reviewer references to the removed test Super Admin. It removes a bootstrap claim only if the claim is uniquely identified as belonging to that Super Admin. It does not modify organizations, seed data, indexes, or email configuration. Any database contents that differ from the inspected inventory cause the script to stop without changes.
+
+The script defaults to a read-only dry run. For an explicitly authorized reset without a backup, execution requires both `RESET_TEST_DATA=RESET_TEST_DATA` and `RESET_NO_BACKUP_ACK=I_ACCEPT_NO_BACKUP`; remote databases also require `RESET_REMOTE_DATABASE_ACK=I_CONFIRMED_NON_PRODUCTION` and `RESET_EXPECTED_DB_NAME=avonex`. A verified backup reference in `RESET_BACKUP_REFERENCE` can be used instead of the no-backup acknowledgement. Production environments and production-named databases are always rejected.
 
 The shared location picker uses OpenStreetMap Nominatim through the backend for place search and reverse geocoding. Suggestions are fetched only after a user submits a search; type-ahead autocomplete is disabled because the public Nominatim service [prohibits it](https://operations.osmfoundation.org/policies/nominatim/). Repeated search submissions are debounced, map-selected points and browser geolocation are reverse-geocoded before they can be confirmed, and provider requests are cached and spaced. Search text and chosen coordinates are sent to Nominatim; do not enter sensitive addresses. OpenStreetMap attribution is shown on the map. Browser location access is requested only after the user selects **Use my current location**. Live ride tracking remains a separate GPS workflow. The profile supports one saved home location; a separate saved-address book is not implemented.
 
-Passenger and driver registration use the public organization directory and accept minimal identity verification metadata. Driver signup creates the application in the existing approval workflow. Organization signup captures contact details, address, website, and registration reference, then waits for SuperAdmin review; its contact email is not automatically trusted as an institutional domain. Identity document upload is not implemented; only a legal name, document type, and last four characters are accepted. Do not send full identity numbers or document images.
+Passenger and driver registration use the public organization directory and accept minimal identity verification metadata. Driver signup creates the application in the existing approval workflow. Public organization applications are closed; organization creation and verified-code reissue are restricted to the bootstrap Platform Owner and require official-email OTP verification. Existing historical applications are read-only and cannot issue access codes. Identity document upload is not implemented; only a legal name, document type, and last four characters are accepted. Do not send full identity numbers or document images.
 
 Account settings use the existing authenticated password-change API, and help content respects account roles. The language option remains English-only; privacy content is a review draft; referral generation, contact-message submission, and self-service account deletion are unavailable until supported backend integrations exist.
 
 ## Phase 1: Roles, Driver Eligibility, and Identity Verification
 
-Public `User.role` values are `passenger`, `driver`, and `organization`. Internal roles are `organizationAdmin` and `superAdmin`; public registration rejects them. Existing `user` records are preserved as legacy passenger-compatible accounts. Email verification, identity verification, driver application approval, and organization approval are independent states; one approval never implies another.
+Public `User.role` values are `passenger` and `driver`. Internal roles include `organizationAdmin` and `superAdmin`; public registration rejects all internal roles. Existing organization and `user` records remain supported as legacy accounts. Historical `platformIdentityReviewer` records are retained but are not an active role and cannot authenticate. Email verification, identity verification, driver application approval, and organization approval are independent states; one approval never implies another.
 
 | Role/state | Passenger features | Driver features | Organization management | Platform admin |
 | --- | --- | --- | --- | --- |
 | `passenger` | Yes | No | No | No |
 | `driver`, application pending/rejected | No | Status page only | No | No |
 | `driver`, application approved | No | Yes | No | No |
-| `organization`, approval pending/rejected | No | No | Status/profile only | No |
-| `organization`, approved | No | No; approval alone is not admin permission | No until an admin is separately assigned | No |
+| legacy `organization` | No | No | Status/profile only | No |
 | `organizationAdmin` | No | No | Only approved assigned organization(s) | No |
-| `superAdmin` | No | No | Platform-wide review and explicit role/org assignments | Yes |
+| `superAdmin` | No | No | Platform-wide maintenance; organization creation only through OTP owner setup | Yes |
+| historical `platformIdentityReviewer` record | No | No | No | No access; record retained for history |
 | legacy `user` | Passenger-compatible | Only if legacy application approved | No | No |
 
 Frontend route guards and navigation improve usability; backend APIs independently check the authenticated role, resource ownership, organization assignment, and approved driver application. Organization-admin scope is derived from `Organization.adminId`, never request data, and pending/rejected organizations are excluded from admin scope. Organization approval never auto-assigns an admin. Profile updates do not accept role changes; SuperAdmin role changes require a reason and create an audit record. Assign an organization admin by assigning an existing `organizationAdmin` account to an approved organization.
 
 ### Registration, approval, and role administration
 
-`POST /api/auth/register` accepts `role: passenger|driver|organization`; `organizationAdmin` and `superAdmin` cannot be self-selected. Passenger/driver registration requires an active, approved organization and an email domain separately verified for that organization. Organizations whose domain status is pending remain listed, but registration is clearly rejected until a SuperAdmin verifies a domain. Common personal email providers cannot be used as institutional domains. Driver signup creates a pending `DriverApplication`; passenger/driver identity metadata is stored pending separate review. Organization signup creates a pending Organization record with no trusted email domains. All account types use the existing email OTP flow.
+`POST /api/auth/register` accepts Passenger/Driver roles only; `organization`, `organizationAdmin`, and `superAdmin` cannot be self-selected. Passenger and Driver registration accepts any valid email address, with account-security email OTP still required. Registration does not auto-link users based on email domains. Driver signup creates a pending `DriverApplication`; identity verification remains a separate review workflow. Public organization application and approval endpoints are disabled. The Platform Owner setup workflow creates an organization only after the official organization login email is OTP-verified.
 
-Organization approval is reviewed by a SuperAdmin by editing `approvalStatus` and `approvalReason` through `PATCH /api/admin/organizations/:organizationId`; rejecting requires a reason. Official email domains are approved separately through the dedicated, audited domain-verification workflow. The organization update endpoint assigns/unassigns `adminId` but does not accept `allowedDomains`; this prevents bypassing domain review. A SuperAdmin can change account roles through `PATCH /api/admin/users/:userId/role` with `{ "role": "...", "reason": "..." }`; self-role changes are rejected, and an organization account cannot be converted into an organization-admin account. Assigning `driver` additionally requires an existing driver application.
+The Platform Owner organization setup endpoint verifies the official login email before creating an approved organization and its main administrator. Setup verification codes expire after ten minutes, are capped at five attempts, resend is limited to once per minute, and setup endpoints have an IP rate limit. Organization Admin sign-in uses a separate cryptographically generated six-digit OTP, stored as a keyed hash, expiring after five minutes, single-use, capped at five attempts, and protected by resend cooldown and IP rate limits. Invalid Organization Code/email combinations receive a generic response; OTPs are sent only to the verified official email. Organization Code and Organization Membership Code are separate credentials, stored as keyed hashes. Legacy organizations migrate by Platform Owner verified-email code reissue; password login is disabled while existing password hashes and records remain preserved. Organization Membership Codes can be validated by Passengers and Drivers to submit a membership request; entering a code does not add a member, and an organization administrator must approve each request. Main Admins can rotate or revoke the membership code from Organization Settings; rotated plaintext is shown only in that immediate action response. Existing email-domain fields and audit history are retained for compatibility but do not determine Passenger/Driver eligibility or membership. Existing legacy plaintext Organization Admin codes may remain until migrated; the migration command defaults to dry-run and must only be applied after a verified database backup. A verified organization Main Admin can request an official login email change from Organization Settings after re-entering their current password or the current Organization Code, whichever credential is available to their account. The new address receives the OTP; the old address remains current until confirmation. On confirmation, the account email is updated if it matched the old official email, sessions and existing organization access-code credentials are invalidated, and an audit record is written. Organization login remains disabled until the Platform Owner issues a new code through the OTP-verified reissue workflow. A SuperAdmin can change account roles through `PATCH /api/admin/users/:userId/role` with `{ "role": "...", "reason": "..." }`; self-role changes are rejected, and an organization account cannot be converted into an organization-admin account. Assigning `driver` additionally requires an existing driver application.
+
+Membership endpoints include `POST /api/organizations/membership-code/validate`, `GET /api/organizations/membership/me`, and `POST /api/organizations/membership-requests`. Organization administrators review requests at `/api/organization/membership-requests`, manage members at `/api/organization/members`, and rotate/revoke codes at `/api/organization/membership-code`. These transactional operations require MongoDB replica-set or sharded deployment support.
+
+To inspect legacy code records without changing data, run `npm run migrate:organization-codes` from `backend`. After a verified backup and an explicit migration decision, pass `-- --apply` to hash the legacy codes and remove their plaintext fields. Do not rotate `JWT_SECRET` or `ORGANIZATION_CODE_HASH_SECRET` after migration without a coordinated rehash plan.
 
 ### Driver application status
 
@@ -241,8 +266,10 @@ Content-Type: application/json
 | --- | --- | --- |
 | `GET` | `/api/identity-verifications/me` | Authenticated; caller's status only |
 | `POST` | `/api/identity-verifications/submit` | Authenticated; new or rejected submission |
-| `GET` | `/api/admin/identity-verifications/pending` | Organization admin (scoped) or SuperAdmin |
-| `PATCH` | `/api/admin/identity-verifications/:verificationId/review` | Authorized organization admin or SuperAdmin; cannot review self |
+| `GET` | `/api/admin/identity-verifications` | Platform Owner; verification history by status |
+| `GET` | `/api/admin/identity-verifications/pending` | Platform Owner |
+| `PATCH` | `/api/admin/identity-verifications/:verificationId/review` | Platform Owner; cannot review self |
+| `GET` | `/api/platform-owner/identity-verification` | Bootstrap Platform Owner; own status only |
 
 The user status is `not_submitted`, `pending`, `verified`, or `rejected`. Submit only metadata, never a full ID number or document:
 
@@ -275,13 +302,13 @@ Content-Type: application/json
 }
 ```
 
-The repository has no identity-document upload/storage integration. This phase therefore implements a limited manual-review metadata workflow, not proof-of-identity document inspection. The User record stores only submitted metadata and the latest review status/reason/time/reviewer; it does not preserve a multi-entry review history. A production identity proof workflow should add private encrypted object storage and a dedicated audit/history model before collecting documents.
+The repository does not upload or store identity documents. The Platform Owner manages identity applications through Platform Control, and identity-review APIs reject organization administrators and Sub-admins. The Platform Owner cannot review their own application; no self-attestation or alternate self-approval action is available. Historical verification records and audit entries are retained. Records contain only identity metadata and review state; full document numbers and document images are not stored or logged.
 
 Run backend regression and Phase 1 tests with `cd backend && npm test`; build the frontend with `cd frontend && npm run build`.
 
 ## Phase 2: Admin Panel
 
-The admin panel separates platform-wide SuperAdmin operations from organization-scoped administration. Every endpoint below requires `Authorization: Bearer <ADMIN_JWT>`, except organization creation/update and role assignment, which require a `superAdmin` token. Organization admins can only access users, applications, rides, bookings, reports, reviews, and logs in approved organizations assigned to their account. Organization admins can activate/deactivate public member accounts only; they cannot change roles, their own status, or manage another administrator.
+The admin panel separates platform-wide SuperAdmin operations from organization-scoped administration. Every endpoint below requires `Authorization: Bearer <ADMIN_JWT>`; organization update and role assignment require a `superAdmin` token. Organization admins can only access users, applications, rides, bookings, reports, reviews, and logs in approved organizations assigned to their account. Organization admins can activate/deactivate public member accounts only; they cannot change roles, their own status, or manage another administrator. Organization creation is restricted to the bootstrap Platform Owner organization-setup workflow and requires official-email OTP verification.
 
 | Method | Endpoint | Purpose / access |
 | --- | --- | --- |
@@ -293,7 +320,6 @@ The admin panel separates platform-wide SuperAdmin operations from organization-
 | `PATCH` | `/api/admin/users/:userId/role` | Assign a role with a required reason; SuperAdmin only, transactionally audited |
 | `GET` | `/api/admin/organizations` | List organizations in scope |
 | `GET` | `/api/admin/organizations/:organizationId` | Organization details in scope |
-| `POST` | `/api/admin/organizations` | Create organization; SuperAdmin only |
 | `PATCH` | `/api/admin/organizations/:organizationId` | Update organization details, approval status, and admin assignment; SuperAdmin only |
 | `PATCH` | `/api/admin/organizations/:organizationId/domain-verification` | Approve a unique institutional email domain with an evidence note; SuperAdmin only |
 | `GET` | `/api/admin/driver-applications?status=pending&page=1&limit=20` | Filtered driver application queue |
@@ -380,9 +406,9 @@ Sensitive user activation, organization changes, driver application decisions, i
 **Postman checks**
 
 1. Authenticate as an organization admin and request `/api/admin/dashboard/stats`; verify totals are limited to its assigned organization. Repeat with an unassigned organization or a different organization ID; expect `403`.
-2. Register a public organization and verify it starts pending with no admin assignment. As SuperAdmin, approve it through `PATCH /api/admin/organizations/:organizationId`, then separately assign an existing `organizationAdmin` account. An organization-admin token must receive `403` for either mutation.
+2. As the bootstrap Platform Owner, create an organization through `/platform-control/organization-setup`; verify the setup OTP and Organization Code are sent only to its official email. Test Organization Code/email OTP request, correct and incorrect OTP, expiry, reuse, attempt limit, resend cooldown, and session creation. Confirm public organization applications and direct `POST /api/admin/organizations` are unavailable. Test a legacy organization through Platform Owner verified-email code reissue and OTP login; verify password login is disabled.
 3. Search and paginate `/api/admin/users`, then deactivate an in-scope regular account with a 5–500 character reason. Verify the account cannot log in or use protected APIs. Attempt self-deactivation and cross-organization deactivation; expect `403`.
-4. Review driver and identity queues using `status` and pagination, then approve/reject through the existing review endpoints. Confirm each decision appears in `/api/admin/audit-logs` and never changes the other workflow's status.
+4. Review driver applications and identity applications as the Platform Owner. Confirm identity decisions appear in `/api/admin/audit-logs` and never change Driver Application or Organization Membership status. Verify that identity access is denied to organization administrators and that Platform Owner self-review is denied.
 5. Submit a report as a booking passenger or ride driver. Submit the same request as an unrelated user; expect `403`. Review the report as an authorized admin and confirm the audit event is visible in that admin's scope.
 6. Try an unauthenticated admin request (`401`), a passenger token (`403`), malformed IDs/filters (`400`), and a valid but inaccessible record (`403` or `404` as documented).
 
@@ -449,7 +475,7 @@ Ride creation accepts location names and addresses with numeric coordinates; the
 }
 ```
 
-Existing GeoJSON ride-creation payloads and records remain supported. Profile home locations retain GeoJSON plus a readable name/address. Organization signup and SuperAdmin address editing store the resolved address string in the existing schema; organization coordinates are not persisted because the current Organization schema has no point field.
+Existing GeoJSON ride-creation payloads and records remain supported. Profile home locations retain GeoJSON plus a readable name/address. Platform Owner organization setup and SuperAdmin address editing store the resolved address string in the existing schema; organization coordinates are not persisted because the current Organization schema has no point field.
 
 Booking creation accepts only `rideId` and `seatsBooked`. The server derives the passenger and calculates `totalPrice` from the ride's price; pending requests do not reserve seats. The driver's confirmation transaction conditionally decrements available seats, so simultaneous confirmations cannot overbook. An active booking for the same passenger and ride is unique. The passenger history accepts `status=all|upcoming|pending|confirmed|rejected|cancelled|completed`, `search` (booking ID, ride ID, or driver name), `sort=newest|oldest`, `page`, and `limit` (default 10, maximum 50). `upcoming` includes pending or confirmed bookings for future scheduled rides that have not started; `completed` is based on the associated ride status; `cancelled` includes cancelled bookings and bookings for cancelled rides.
 
@@ -631,7 +657,7 @@ The final audit added bounded JSON parsing, Helmet security headers, explicit AP
 
 JSON request bodies are limited to 1 MB. Malformed JSON returns `400`, oversized bodies return `413`, rejected browser origins return `403`, unknown `/api` routes return JSON `404`, and unexpected errors return a generic `500` without stack details. The backend disables `X-Powered-By`; Helmet adds standard security headers.
 
-Registration and OTP verification/resend/change endpoints are limited to five requests per IP per 15 minutes; login allows five attempts per IP per five minutes. These limiters use the package's in-memory store, so production deployments with multiple backend instances should configure a shared rate-limit store and correct trusted-proxy settings.
+Registration and OTP verification/resend/change endpoints are limited to five requests per IP per 15 minutes; login allows five attempts per IP per five minutes. These limiters use the package's in-memory store, so production deployments with multiple backend instances should configure a shared rate-limit store. Production trusts exactly one proxy hop, matching the Render web-service proxy; development trusts none. Do not add proxy hops or expose the service through a different network path without revisiting this setting. Start with one backend instance unless a shared rate-limit store and Socket.IO scaling strategy are configured.
 
 ### Backend environment setup
 
@@ -642,15 +668,26 @@ If you do not already have a local environment file, copy `backend/.env.example`
 | `NODE_ENV` | No | Set `production` for deployment |
 | `PORT` | No | Defaults to `5000`; must be `1`-`65535` |
 | `MONGO_URI` | Yes | MongoDB connection string; transactions require a replica set or sharded deployment |
-| `JWT_SECRET` | Yes | In production, use a randomly generated secret of at least 32 characters |
-| `CLIENT_URL` | Production | One or more HTTPS frontend origins, comma-separated |
+| `JWT_SECRET` | Yes | Random secret of at least 32 characters in production |
+| `REFRESH_TOKEN_SECRET` | Yes | A different random secret of at least 32 characters |
+| `JWT_ACCESS_TOKEN_TTL` | No | Defaults to `15m` |
+| `REFRESH_TOKEN_TTL` | No | Defaults to `30d` |
+| `ORGANIZATION_CODE_HASH_SECRET` | Production | Stable random secret (at least 32 characters) for Organization Admin access-code HMACs |
+| `ORGANIZATION_MEMBERSHIP_CODE_HASH_SECRET` | Production | Separate stable random secret (at least 32 characters) for Organization Membership Code HMACs |
+| `MFA_ENCRYPTION_KEY` | Production | Stable random 32-byte key encoded as 64 hexadecimal characters; required for Identity Reviewer MFA |
+| `CLIENT_URL` | Production | Exact HTTPS frontend origins, comma-separated; no paths or trailing slashes |
+| `FRONTEND_URL` | Production | One HTTPS frontend origin included in `CLIENT_URL`; used in email links |
 | `EMAIL_USER` | Production | Gmail account used to send OTP messages |
 | `EMAIL_PASS` | Production | Gmail App Password; never commit it |
+| `REFRESH_COOKIE_SAME_SITE` | Deployment-specific | Use `lax` for same-site frontend/API hosts; use `none` for cross-site hosts (HTTPS required) |
+| `REFRESH_COOKIE_DOMAIN` | No | Usually omit; set only when intentionally sharing cookies across subdomains |
 | `NOMINATIM_BASE_URL` | No | Nominatim API base URL; defaults to the OpenStreetMap public service |
 | `NOMINATIM_USER_AGENT` | Recommended | Descriptive application identifier sent with provider requests |
 | `NOMINATIM_EMAIL` | No | Optional provider contact email; do not use a personal address without approval |
 
-Use `frontend/.env.example` for `VITE_API_BASE_URL`, `VITE_SOCKET_URL`, and optional `VITE_MAP_TILE_URL`. Maps default to Esri World Imagery and provide an OpenStreetMap street-layer toggle; required tile attribution is displayed on the map. Before production deployment, review the [World Imagery service details](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9), [Esri's current terms](https://www.esri.com/en-us/legal/terms/full-master-agreement), and the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/). Public `VITE_` values must never contain secrets. Both `.env` files are ignored by Git; commit neither credentials nor real identity/user data. The example files contain placeholders, not deployable secrets.
+`EMAIL_USER`, `EMAIL_PASS`, `ORGANIZATION_CODE_HASH_SECRET`, `ORGANIZATION_MEMBERSHIP_CODE_HASH_SECRET`, and `MFA_ENCRYPTION_KEY` are required at startup in production. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, and `SMTP_FROM` for the selected mail provider (the transport otherwise uses Gmail). Set and back up stable secret values before issuing either kind of organization code or enrolling MFA; changing a code-hash secret invalidates codes hashed with its previous value, and losing the MFA key prevents decrypting enrolled authenticator secrets.
+
+Use `frontend/.env.example` for `VITE_API_BASE_URL`, `VITE_SOCKET_URL`, and optional `VITE_MAP_TILE_URL`. Set the first two to the deployed backend API URL (including `/api`) and backend origin respectively before building; if omitted, the frontend falls back to localhost and production requests will fail. Vite embeds these public values at build time; never put secrets in `VITE_` variables. Maps default to Esri World Imagery and provide an OpenStreetMap street-layer toggle; required tile attribution is displayed on the map. Before production deployment, review the [World Imagery service details](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9), [Esri's current terms](https://www.esri.com/en-us/legal/terms/full-master-agreement), and the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/). `.env` files are ignored by Git; commit neither credentials nor real identity/user data. The example files contain placeholders, not deployable secrets.
 
 ### Run, health-check, and build
 
@@ -670,7 +707,19 @@ npm install
 npm run dev
 ```
 
-The backend validates required configuration and connects to MongoDB before listening. `GET /healthz` returns `200` with database status when MongoDB is connected, otherwise `503`. Production start command is `npm start`; frontend production output is built with `npm run build` in `frontend`. Configure TLS/HTTPS, MongoDB network access, frontend API/socket URLs, `CLIENT_URL`, and SMTP secrets in the hosting provider. The frontend hosting provider must also supply document security headers (including a CSP compatible with the configured map/API/socket origins). Deployment and Atlas connectivity have not been tested here.
+The backend validates required configuration, verifies that production MongoDB is a replica set or sharded cluster, and connects before listening. `GET /healthz` returns `200` with database status when MongoDB is connected, otherwise `503`. Production start command is `npm start`; frontend production output is built with `npm run build` in `frontend`. Vercel serves the SPA with deep-link rewrites and security headers. Deployment and Atlas connectivity have not been tested here.
+
+### First production deployment
+
+1. **MongoDB Atlas:** Create a dedicated production cluster/database and least-privilege database user. Use an Atlas replica set (or sharded cluster); standalone MongoDB is rejected at production startup because booking, identity review, and audited operations require transactions. Restrict Atlas network access to the Render service's documented outbound IPs where available; do not allow all IPs by default. Copy the Atlas SRV URI only into Render's secret environment.
+2. **Domains and HTTPS:** Choose custom HTTPS domains on the same registrable domain, for example `app.example.com` (Vercel) and `api.example.com` (Render). This keeps refresh cookies same-site while the browser requests remain cross-origin. Set `REFRESH_COOKIE_SAME_SITE=lax` and leave `REFRESH_COOKIE_DOMAIN` unset. If using separate provider domains instead, set `REFRESH_COOKIE_SAME_SITE=none`; third-party-cookie restrictions can still block refresh cookies, so test supported browsers before launch.
+3. **Render backend:** Create a Node web service with root directory `backend`, Node 22.12+, build command `npm ci`, start command `npm start`, health-check path `/healthz`, and the custom API domain. Set `NODE_ENV=production`, `MONGO_URI`, distinct random `JWT_SECRET` and `REFRESH_TOKEN_SECRET` (32+ characters each), `ORGANIZATION_CODE_HASH_SECRET` and `ORGANIZATION_MEMBERSHIP_CODE_HASH_SECRET` (separate random values, 32+ characters each), `MFA_ENCRYPTION_KEY` (64 hex characters), `CLIENT_URL=https://app.example.com`, and `FRONTEND_URL=https://app.example.com`. Add `EMAIL_USER`, `EMAIL_PASS`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, and `SMTP_FROM` for a verified production mail provider. Set the cookie SameSite value for your domain arrangement. Keep secrets in Render's environment settings, not Git.
+4. **Proxy, limits, and cookies:** The backend trusts exactly one proxy hop in production, as required for Render's proxy and client-IP rate limits. Keep one Render instance initially: in-memory rate limits do not coordinate across instances, and multi-instance Socket.IO requires sticky sessions plus a shared adapter. Render must allow WebSocket upgrades. Do not set `REFRESH_COOKIE_DOMAIN` unless cross-subdomain sharing is explicitly required.
+5. **Vercel frontend:** Create a Vercel project with root directory `frontend`, Node 22.12+, build command `npm run build`, output directory `dist`, and domain `app.example.com`. Add build-time `VITE_API_BASE_URL=https://api.example.com/api` and `VITE_SOCKET_URL=https://api.example.com`; set optional `VITE_MAP_TILE_URL` only to a provider whose usage policy you have approved. These values are public, not secrets. `frontend/vercel.json` includes the SPA fallback and baseline CSP/security headers; narrow CSP `connect-src`/`img-src` to the final API, Socket.IO, and tile provider domains when these are fixed.
+6. **Deploy and check health:** Deploy the backend, then confirm `https://api.example.com/healthz` returns `200` and `database: "connected"`. A standalone/inaccessible MongoDB causes startup failure rather than serving transaction-dependent workflows. Deploy the Vercel frontend and verify TLS, direct navigation and refresh on paths such as `/organization/dashboard/overview`, `/driver/dashboard`, and `/platform-control/review-center`.
+7. **Staging smoke tests before launch:** Use isolated staging Atlas data, test accounts, and a verified test-mailbox/provider only. Exercise Passenger, Driver, Organization Admin, Sub-admin and Platform Owner logins and dashboard permissions; passenger booking and driver ride lifecycle; Organization Code + verified official email + OTP login for new and migrated organizations; member and Sub-admin permissions; Platform Owner identity decisions and audit history; OTP expiry/resend, refresh-cookie rotation, logout, notifications, and Socket.IO reconnects. Test mobile/tablet layout and light/dark themes. Confirm cookies are `HttpOnly`, `Secure`, and correctly `SameSite`, CORS only accepts configured origins, and refresh works after access-token expiry. Do not use production accounts or send real OTP/email during this staging step.
+
+The Platform Owner bootstrap is a separate one-time production action and is **not** part of the deploy hook. Independently confirm the Render service is connected to the intended production Atlas cluster/database, then inject `PLATFORM_OWNER_NAME`, `PLATFORM_OWNER_EMAIL`, `PLATFORM_OWNER_PHONE`, and `PLATFORM_OWNER_PASSWORD` through Render's secret environment and run `npm run bootstrap:platform-owner` once from the backend service shell. Confirm success without printing credentials, remove all four values immediately, and use the owner account to sign in over HTTPS. Do not run reset, migration, seed, or other provisioning scripts as deployment steps.
 
 ### Quality checks and measured responsive coverage
 
@@ -685,16 +734,17 @@ npm audit
 npm run build
 ```
 
-The automated backend suite covers controller/service/middleware behavior, including public-role registration, denied passenger-to-driver application access, organization approval scoping, audited role changes, and simulated concurrent final-seat confirmation. It does not replace transaction integration tests on MongoDB. The current task validation ran `npm test` successfully (74 tests) and `npm run build` successfully. No live browser session or production database was available.
+The automated backend suite covers controller/service/middleware behavior, including public-role registration, denied passenger-to-driver application access, organization scoping, audited role changes, OTP-verified organization setup and passwordless Organization Admin login, legacy code migration compatibility, and simulated concurrent booking confirmation. These results do not replace staging integration tests on MongoDB or real browser/mail/Socket.IO workflows. No staging access or isolated test credentials/mailbox were available for this completion run; those external checks remain prerequisites and are not claimed as passed. Production deployment, production bootstrap, and real email/OTP delivery were not performed.
 
 ### Audit findings and known limitations
 
 * The production dependency audits were clean after updating the backend lockfile. The reviewed versions included Mongoose 9.13.1 and Nodemailer 10.6.1; the frontend audit reported no advisories.
-* Identity verification collects limited metadata only; private document upload/storage and identity proof review are not implemented.
-* The Organization dashboard currently supports profile/approval status and a real member count. Organization member search/invitations/requests, direct settings management, and organization-specific reporting pages are not implemented; assigned organization admins continue to use the existing scoped admin pages for available member, ride, booking, report, and analytics workflows.
+* Identity verification collects limited metadata only; private document upload/storage is not implemented. Independent review requires a human to check the original document through an authorized secure process outside this application.
+* Organization Admins and Sub-admins have organization-scoped dashboard modules, member access/invitation management, permission-based navigation, and audited admin workflows. The Platform Owner controls organization creation and verified Organization Code issuance; Main Admin authentication requires verified-email OTP.
 * Notifications are persisted after the related business transaction, but there is no transactional outbox; guaranteed delivery across process failure is not provided.
-* Real account workflows, organization isolation against a live database, transaction rollback/concurrency against MongoDB, Socket.IO reconnects, and deployment were not manually exercised. See the Phase 1–5 Postman steps above for repeatable test flows.
-* Responsive browser checks covered the three unauthenticated auth pages only. Other page layouts were source-audited and production-built but not visually checked at each viewport.
+* Live role workflows, organization isolation against a database, transaction rollback/concurrency on Atlas, SMTP delivery, Socket.IO reconnects, and deployment still need isolated staging credentials and infrastructure.
+* Responsive browser checks for authenticated dashboards and role-specific dark/light layouts remain a staging prerequisite.
+* Payment processing and driver payouts are not implemented; they remain future integrations and are not required for this deployment.
 
 ## Project Structure
 
@@ -758,6 +808,7 @@ The general ride listing and ride details are public. The passenger ride-search 
 | Method | Endpoint | Access |
 | --- | --- | --- |
 | `POST` | `/api/rides` | Authenticated, approved driver |
+| `PATCH` | `/api/rides/:rideId` | Authenticated, approved ride owner; only scheduled rides without active bookings can be edited |
 | `GET` | `/api/rides` | Public |
 | `GET` | `/api/rides/search` | Authenticated passenger or compatible legacy account; excludes the caller's rides |
 | `GET` | `/api/rides/:rideId` | Public |
@@ -1062,7 +1113,7 @@ Bearer JWT
 Authenticated Requests
 ```
 
-The frontend stores the bearer token in `sessionStorage` and attaches it to API requests. Passwords are never stored in the browser. The backend re-reads the user and role from MongoDB for protected requests.
+The frontend stores the short-lived bearer token in `localStorage` and attaches it to API requests; it migrates any legacy token from `sessionStorage`. The refresh token is held only in an `HttpOnly` cookie. Passwords are never stored in the browser. The backend re-reads the user and role from MongoDB for protected requests.
 
 ## Driver Application Flow
 
@@ -1168,7 +1219,8 @@ The project is being developed as a full-stack ride-sharing platform with:
 * Authentication
 * Passenger functionality
 * Driver application workflow
-* Organization-scoped driver and identity review
+* Organization-scoped driver-application review
+* Platform Owner identity verification management
 * Ride creation and management
 * Passenger booking and driver booking management
 * Seat-safe booking confirmation and cancellation

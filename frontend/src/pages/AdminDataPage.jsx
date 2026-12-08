@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Navigate, useParams } from "react-router-dom";
+import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import { adminApi } from "../api/admin";
 import { errorMessage } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -22,6 +22,7 @@ import {
 const pageTitles = {
   users: "User management",
   organizations: "Organization management",
+  "organization-applications": "Organization applications",
   monitoring: "Ride and booking monitoring",
   reports: "Reports and ratings",
   analytics: "Platform analytics",
@@ -36,7 +37,6 @@ const emptyOrganization = {
   state: "Uttar Pradesh",
   country: "India",
   address: "",
-  adminId: "",
   isActive: true,
   approvalStatus: "approved",
   approvalReason: "",
@@ -189,6 +189,7 @@ const TrendPanel = ({ title, records, defaultSeriesLabel }) => {
 
 const AdminDataPage = () => {
   const { section } = useParams();
+  const [searchParams] = useSearchParams();
   const { user } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -197,20 +198,41 @@ const AdminDataPage = () => {
   const [searchText, setSearchText] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [monitorRidePage, setMonitorRidePage] = useState(1);
+  const [monitorBookingPage, setMonitorBookingPage] = useState(1);
+  const [monitorRideStatus, setMonitorRideStatus] = useState("");
+  const [monitorRideFrom, setMonitorRideFrom] = useState("");
+  const [monitorRideTo, setMonitorRideTo] = useState("");
+  const [monitorBookingStatus, setMonitorBookingStatus] = useState("");
+  const [reportPage, setReportPage] = useState(1);
+  const [ratingPage, setRatingPage] = useState(1);
+  const [reportStatus, setReportStatus] = useState("");
+  const [ratingValue, setRatingValue] = useState("");
+  const [auditEntityType, setAuditEntityType] = useState(
+    () => searchParams.get("entityType") || ""
+  );
   const [roleFilter, setRoleFilter] = useState("");
   const [identityFilter, setIdentityFilter] = useState("");
   const [activeFilter, setActiveFilter] = useState("");
+  const [organizationFilter, setOrganizationFilter] = useState("");
+  const [membershipFilter, setMembershipFilter] = useState("");
+  const [applicationTab, setApplicationTab] = useState("review");
+  const [organizationOptions, setOrganizationOptions] = useState([]);
   const [reasons, setReasons] = useState({});
   const [roleChanges, setRoleChanges] = useState({});
   const [organizationForm, setOrganizationForm] = useState(emptyOrganization);
-  const [domainForm, setDomainForm] = useState({
-    organizationId: "",
-    domain: "",
-    reason: "",
-  });
   const [editingOrganizationId, setEditingOrganizationId] = useState("");
+  const [mainAdminTarget, setMainAdminTarget] = useState("");
+  const [mainAdminReason, setMainAdminReason] = useState("");
+  const [mainAdminRevocationReason, setMainAdminRevocationReason] = useState("");
+  const [adminCandidateSearch, setAdminCandidateSearch] = useState("");
+  const [organizationHistoryPage, setOrganizationHistoryPage] = useState(1);
+  const [organizationHistoryTotalPages, setOrganizationHistoryTotalPages] = useState(1);
+  const [organizationHistoryLoading, setOrganizationHistoryLoading] = useState(false);
   const [workingId, setWorkingId] = useState("");
+  const [selectedDetail, setSelectedDetail] = useState(null);
   const loadSequence = useRef(0);
+  const detailLoadSequence = useRef(0);
 
   const loadData = useCallback(async () => {
     const requestId = ++loadSequence.current;
@@ -220,6 +242,10 @@ const AdminDataPage = () => {
     try {
       let result;
       if (section === "users") {
+        if (user?.role === "superAdmin") {
+          const organizationResult = await adminApi.organizations({ page: 1, limit: 100 });
+          setOrganizationOptions(organizationResult.organizations || []);
+        }
         result = await adminApi.users({
           page,
           limit: 20,
@@ -227,6 +253,8 @@ const AdminDataPage = () => {
           ...(roleFilter ? { role: roleFilter } : {}),
           ...(identityFilter ? { verificationStatus: identityFilter } : {}),
           ...(activeFilter ? { isActive: activeFilter } : {}),
+          ...(organizationFilter ? { organizationId: organizationFilter } : {}),
+          ...(membershipFilter ? { membershipStatus: membershipFilter } : {}),
         });
       } else if (section === "organizations") {
         result = await adminApi.organizations({
@@ -235,16 +263,47 @@ const AdminDataPage = () => {
           search,
           ...(activeFilter ? { isActive: activeFilter } : {}),
         });
+      } else if (section === "organization-applications") {
+        const [applications, statistics] = await Promise.all([
+          adminApi.organizationApplications({
+            page,
+            limit: 20,
+            search,
+            status: applicationTab === "review"
+              ? "pending,under_review,additional_information_required"
+              : "rejected",
+          }),
+          adminApi.organizationStatistics(),
+        ]);
+        result = { ...applications, statistics };
       } else if (section === "monitoring") {
         const [rides, bookings] = await Promise.all([
-          adminApi.rides({ page, limit: 20 }),
-          adminApi.bookings({ page, limit: 20 }),
+          adminApi.rides({
+            page: monitorRidePage,
+            limit: 20,
+            ...(monitorRideStatus ? { status: monitorRideStatus } : {}),
+            ...(monitorRideFrom ? { from: monitorRideFrom } : {}),
+            ...(monitorRideTo ? { to: monitorRideTo } : {}),
+          }),
+          adminApi.bookings({
+            page: monitorBookingPage,
+            limit: 20,
+            ...(monitorBookingStatus ? { status: monitorBookingStatus } : {}),
+          }),
         ]);
         result = { rides, bookings };
       } else if (section === "reports") {
         const [reports, ratings] = await Promise.all([
-          adminApi.reports({ page, limit: 20 }),
-          adminApi.ratings({ page, limit: 20 }),
+          adminApi.reports({
+            page: reportPage,
+            limit: 20,
+            ...(reportStatus ? { status: reportStatus } : {}),
+          }),
+          adminApi.ratings({
+            page: ratingPage,
+            limit: 20,
+            ...(ratingValue ? { rating: ratingValue } : {}),
+          }),
         ]);
         result = { reports, ratings };
       } else if (section === "analytics") {
@@ -254,7 +313,11 @@ const AdminDataPage = () => {
         ]);
         result = { dashboard: dashboard.stats, analytics };
       } else if (section === "audit") {
-        result = await adminApi.auditLogs({ page, limit: 20 });
+        result = await adminApi.auditLogs({
+          page,
+          limit: 20,
+          ...(auditEntityType ? { entityType: auditEntityType } : {}),
+        });
       } else {
         result = null;
       }
@@ -266,15 +329,41 @@ const AdminDataPage = () => {
     } finally {
       if (requestId === loadSequence.current) setLoading(false);
     }
-  }, [activeFilter, identityFilter, page, roleFilter, search, section]);
+  }, [
+    activeFilter,
+    applicationTab,
+    auditEntityType,
+    identityFilter,
+    membershipFilter,
+    monitorBookingPage,
+    monitorBookingStatus,
+    monitorRideFrom,
+    monitorRidePage,
+    monitorRideStatus,
+    monitorRideTo,
+    organizationFilter,
+    page,
+    ratingPage,
+    ratingValue,
+    reportPage,
+    reportStatus,
+    roleFilter,
+    search,
+    section,
+    user?.role,
+  ]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  if (!pageTitles[section]) return <Navigate to="/admin" replace />;
-  if (section === "organizations" && user?.role !== "superAdmin") {
-    return <Navigate to="/admin" replace />;
+  useEffect(() => {
+    setSelectedDetail(null);
+  }, [section]);
+
+  if (!pageTitles[section]) return <Navigate to="/platform-control" replace />;
+  if (["organizations", "organization-applications"].includes(section) && user?.role !== "superAdmin") {
+    return <Navigate to="/platform-control" replace />;
   }
 
   const runAction = async (id, action, successMessage) => {
@@ -287,11 +376,157 @@ const AdminDataPage = () => {
       await loadData();
       return true;
     } catch (requestError) {
+      if (
+        requestError.response?.data?.applicationApproved ||
+        requestError.response?.data?.emailRetryable
+      ) {
+        await loadData();
+      }
       setError(errorMessage(requestError));
       return false;
     } finally {
       setWorkingId("");
     }
+  };
+
+  const loadDetails = async (kind, id) => {
+    const requestId = ++detailLoadSequence.current;
+    setSelectedDetail({ kind, loading: true });
+    setError("");
+    try {
+      if (kind === "organization") {
+        const [record, members, history] = await Promise.all([
+          adminApi.organization(id),
+          adminApi.users({
+            organizationId: id,
+            membershipStatus: "active",
+            isActive: "true",
+            page: 1,
+            limit: 100,
+          }),
+          adminApi.auditLogs({
+            organizationId: id,
+            entityType: "organization",
+            page: 1,
+            limit: 20,
+          }),
+        ]);
+        if (requestId !== detailLoadSequence.current) return;
+        setSelectedDetail({
+          kind,
+          record,
+          candidates: members.users || [],
+          history: history.auditLogs || [],
+        });
+        setOrganizationHistoryPage(history.page || 1);
+        setOrganizationHistoryTotalPages(history.totalPages || 1);
+        setMainAdminTarget("");
+        setMainAdminReason("");
+        setMainAdminRevocationReason("");
+        setAdminCandidateSearch("");
+        return;
+      }
+      const request = {
+        user: adminApi.user,
+        ride: adminApi.ride,
+        booking: adminApi.booking,
+      }[kind];
+      const record = await request(id);
+      if (requestId !== detailLoadSequence.current) return;
+      setSelectedDetail({ kind, record });
+    } catch (requestError) {
+      if (requestId !== detailLoadSequence.current) return;
+      setSelectedDetail(null);
+      setError(errorMessage(requestError));
+    }
+  };
+
+  const searchOrganizationMembers = async (organizationId) => {
+    const requestId = detailLoadSequence.current;
+    setError("");
+    try {
+      const members = await adminApi.users({
+        organizationId,
+        membershipStatus: "active",
+        isActive: "true",
+        search: adminCandidateSearch.trim(),
+        page: 1,
+        limit: 100,
+      });
+      if (requestId !== detailLoadSequence.current) return;
+      setSelectedDetail((current) =>
+        current?.kind === "organization" &&
+        current.record?._id === organizationId
+          ? { ...current, candidates: members.users || [] }
+          : current
+      );
+    } catch (requestError) {
+      setError(errorMessage(requestError));
+    }
+  };
+
+  const loadOlderOrganizationHistory = async (organizationId) => {
+    if (organizationHistoryPage >= organizationHistoryTotalPages) return;
+    const requestId = detailLoadSequence.current;
+    const nextPage = organizationHistoryPage + 1;
+    setOrganizationHistoryLoading(true);
+    setError("");
+    try {
+      const result = await adminApi.auditLogs({
+        organizationId,
+        entityType: "organization",
+        page: nextPage,
+        limit: 20,
+      });
+      if (requestId !== detailLoadSequence.current) return;
+      setSelectedDetail((current) =>
+        current?.kind === "organization" &&
+        current.record?._id === organizationId
+          ? {
+              ...current,
+              history: [...(current.history || []), ...(result.auditLogs || [])],
+            }
+          : current
+      );
+      setOrganizationHistoryPage(result.page || nextPage);
+      setOrganizationHistoryTotalPages(result.totalPages || 1);
+    } catch (requestError) {
+      setError(errorMessage(requestError));
+    } finally {
+      setOrganizationHistoryLoading(false);
+    }
+  };
+
+  const transferMainAdmin = async (event) => {
+    event.preventDefault();
+    if (!selectedDetail?.record?._id || !mainAdminTarget) return;
+    const organizationId = selectedDetail.record._id;
+    const saved = await runAction(
+      organizationId,
+      () =>
+        adminApi.transferOrganizationMainAdmin(organizationId, {
+          adminId: mainAdminTarget,
+          reason: mainAdminReason.trim(),
+        }),
+      "Organization main admin transferred."
+    );
+    if (saved) await loadDetails("organization", organizationId);
+  };
+
+  const revokeMainAdmin = async (event) => {
+    event.preventDefault();
+    if (!selectedDetail?.record?._id || !selectedDetail.record.adminId) return;
+    const organizationId = selectedDetail.record._id;
+    if (!window.confirm("Revoke Main Admin access and invalidate the administrator's active sessions?")) return;
+    const saved = await runAction(
+      organizationId,
+      () =>
+        adminApi.revokeOrganizationMainAdmin(organizationId, {
+          reason: mainAdminRevocationReason.trim(),
+        }),
+      "Organization Main Admin access revoked."
+    );
+    if (saved) await loadDetails("organization", organizationId);
   };
 
   const setOrganizationField = (field, value) =>
@@ -307,45 +542,21 @@ const AdminDataPage = () => {
       state: organizationForm.state,
       country: organizationForm.country,
       address: organizationForm.address,
-      adminId: organizationForm.adminId.trim() || null,
       isActive: organizationForm.isActive,
-      ...(editingOrganizationId
-        ? {
-            approvalStatus: organizationForm.approvalStatus,
-            approvalReason: organizationForm.approvalReason.trim(),
-          }
-        : {}),
+      approvalStatus: organizationForm.approvalStatus,
+      approvalReason: organizationForm.approvalReason.trim(),
       ...(organizationForm.reason.trim()
         ? { reason: organizationForm.reason.trim() }
         : {}),
     };
     const saved = await runAction(
       editingOrganizationId || "new",
-      () =>
-        editingOrganizationId
-          ? adminApi.updateOrganization(editingOrganizationId, body)
-          : adminApi.createOrganization(body),
-      editingOrganizationId ? "Organization updated." : "Organization created."
+      () => adminApi.updateOrganization(editingOrganizationId, body),
+      "Organization updated."
     );
     if (saved) {
       setEditingOrganizationId("");
       setOrganizationForm(emptyOrganization);
-    }
-  };
-
-  const verifyDomain = async (event) => {
-    event.preventDefault();
-    const saved = await runAction(
-      `domain-${domainForm.organizationId}`,
-      () =>
-        adminApi.verifyOrganizationDomain(domainForm.organizationId, {
-          domain: domainForm.domain.trim(),
-          reason: domainForm.reason.trim(),
-        }),
-      "Official email domain verified and recorded in the audit log."
-    );
-    if (saved) {
-      setDomainForm((current) => ({ ...current, domain: "", reason: "" }));
     }
   };
 
@@ -362,13 +573,50 @@ const AdminDataPage = () => {
         <>
           {section === "users" && (
             <Panel title="Users">
+              {selectedDetail?.kind === "user" && (
+                <Panel
+                  title="User details"
+                  action={<Button type="button" variant="outline" className="button-small" onClick={() => setSelectedDetail(null)}>Close</Button>}
+                >
+                  {selectedDetail.loading ? <Spinner /> : (
+                    <div className="profile-facts">
+                      <div><span>Name</span><b>{selectedDetail.record.name}</b></div>
+                      <div><span>Email</span><b>{selectedDetail.record.email}</b></div>
+                      <div><span>Phone</span><b>{selectedDetail.record.phone || "—"}</b></div>
+                      <div><span>Role</span><b>{selectedDetail.record.role}</b></div>
+                      <div><span>Organization</span><b>{selectedDetail.record.organization?.name || "—"}</b></div>
+                      <div><span>Account</span><Status value={selectedDetail.record.isActive === false ? "inactive" : "active"} /></div>
+                      <div><span>Email verification</span><Status value={selectedDetail.record.isEmailVerified ? "verified" : "pending"} /></div>
+                      <div><span>Identity</span><Status value={selectedDetail.record.verificationStatus || "pending"} /></div>
+                      <div><span>Created</span><b>{formatDate(selectedDetail.record.createdAt)}</b></div>
+                      <div><span>Updated</span><b>{formatDate(selectedDetail.record.updatedAt)}</b></div>
+                    </div>
+                  )}
+                </Panel>
+              )}
               <form className="admin-search-form" onSubmit={(event) => { event.preventDefault(); setPage(1); setSearch(searchText.trim()); }}>
                 <Field label="Search name, email or phone" value={searchText} maxLength="100" onChange={(event) => setSearchText(event.target.value)} />
                 <SelectField label="Role" value={roleFilter} onChange={(event) => { setPage(1); setRoleFilter(event.target.value); }}>
                   <option value="">All roles</option><option value="user">User</option><option value="organizationAdmin">Organization admin</option><option value="superAdmin">SuperAdmin</option>
                 </SelectField>
+                {user?.role === "superAdmin" && (
+                  <SelectField label="Organization" value={organizationFilter} onChange={(event) => { setPage(1); setOrganizationFilter(event.target.value); }}>
+                    <option value="">All organizations</option>
+                    {organizationOptions.map((organization) => (
+                      <option key={organization._id} value={organization._id}>{organization.name}</option>
+                    ))}
+                  </SelectField>
+                )}
+                <SelectField label="Membership" value={membershipFilter} onChange={(event) => { setPage(1); setMembershipFilter(event.target.value); }}>
+                  <option value="">All memberships</option>
+                  <option value="active">Active</option>
+                  <option value="pending">Pending</option>
+                  <option value="suspended">Suspended</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="unlinked">Unlinked</option>
+                </SelectField>
                 <SelectField label="Identity status" value={identityFilter} onChange={(event) => { setPage(1); setIdentityFilter(event.target.value); }}>
-                  <option value="">All statuses</option><option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Rejected</option>
+                  <option value="">All statuses</option><option value="not_submitted">Not submitted</option><option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Rejected</option>
                 </SelectField>
                 <SelectField label="Account" value={activeFilter} onChange={(event) => { setPage(1); setActiveFilter(event.target.value); }}>
                   <option value="">All accounts</option><option value="true">Active</option><option value="false">Inactive</option>
@@ -376,7 +624,7 @@ const AdminDataPage = () => {
                 <Button type="submit" className="button-small">Search</Button>
               </form>
               {data?.users?.length ? (
-                <Table headings={["User", "Organization", "Role", "Identity", "Account"]}>
+                <Table headings={["User", "Organization", "Role", "Identity", "Membership", "Account", "Details"]}>
                   {data.users.map((item) => {
                     const active = item.isActive !== false;
                     return (
@@ -457,6 +705,12 @@ const AdminDataPage = () => {
                         </td>
                         <td><Status value={item.verificationStatus} /></td>
                         <td>
+                          <Status value={item.membership?.status || "unlinked"} />
+                          {item.membership?.organizationEmail && (
+                            <><br /><span>{item.membership.organizationEmail}</span></>
+                          )}
+                        </td>
+                        <td>
                           <Status value={active ? "active" : "inactive"} />
                           {["user", "passenger", "driver"].includes(item.role) && item._id !== user?._id && (
                             <>
@@ -486,6 +740,11 @@ const AdminDataPage = () => {
                             </>
                           )}
                         </td>
+                        <td>
+                          <Button type="button" variant="outline" className="button-small" onClick={() => loadDetails("user", item._id)}>
+                            View
+                          </Button>
+                        </td>
                       </tr>
                     );
                   })}
@@ -495,9 +754,226 @@ const AdminDataPage = () => {
             </Panel>
           )}
 
+          {section === "organization-applications" && (
+            <div className="admin-data-grid">
+              {data?.statistics && (
+                <div className="admin-stats-grid">
+                  {Object.entries(data.statistics).map(([label, value]) => (
+                    <Panel key={label} className="stat-card">
+                      <span>{label.replaceAll(/([A-Z])/g, " $1")}</span>
+                      <strong>{typeof value === "number" ? value.toLocaleString() : value}</strong>
+                    </Panel>
+                  ))}
+                </div>
+              )}
+              <Panel title="Legacy organization applications">
+                <Notice type="info">
+                  Public organization applications are closed. These historical records cannot issue access codes; create new organizations through OTP-verified Organization Setup.
+                </Notice>
+                <div className="registration-mode-switch application-status-tabs" role="tablist" aria-label="Organization application stages">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={applicationTab === "review"}
+                    className={applicationTab === "review" ? "active" : ""}
+                    onClick={() => { setPage(1); setApplicationTab("review"); }}
+                  >
+                    Pending / under review
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={applicationTab === "closed"}
+                    className={applicationTab === "closed" ? "active" : ""}
+                    onClick={() => { setPage(1); setApplicationTab("closed"); }}
+                  >
+                    Rejected history
+                  </button>
+                </div>
+                {data?.applications?.length ? (
+                  <Table headings={["Application", "Organization", "Contact Email", "Representative", "Website", "Documents", "Full Details", "Status", "Approval email"]}>
+                    {data.applications.map((item) => (
+                      <tr key={item.id}>
+                        <td><strong>{item.referenceId}</strong><br /><span>{formatDate(item.createdAt)}</span></td>
+                        <td><strong>{item.organizationName}</strong><br /><span>{item.organizationType}</span></td>
+                        <td>{item.contactEmail}<br /><span>{item.contactPhone}</span></td>
+                        <td>{item.representativeName}<br /><span>{item.representativeEmail}</span></td>
+                        <td>{item.website ? <a href={item.website} target="_blank" rel="noopener noreferrer">Website</a> : "—"}</td>
+                        <td>{item.verificationDocuments?.length ? item.verificationDocuments.map((document, index) => (
+                          <span key={document}>
+                            {index > 0 && <br />}
+                            <a href={document} target="_blank" rel="noopener noreferrer">Document {index + 1}</a>
+                          </span>
+                        )) : "No documents submitted"}</td>
+                        <td>
+                          <details>
+                            <summary>Review complete application</summary>
+                            <div className="organization-application-details">
+                              <p><b>Address:</b> {[item.address, item.city, item.state, item.country].filter(Boolean).join(", ")}</p>
+                              <p><b>Description:</b> {item.description || "—"}</p>
+                              <p><b>Logo:</b> {item.logoUrl ? <a href={item.logoUrl} target="_blank" rel="noopener noreferrer">Open logo</a> : "—"}</p>
+                              <p><b>Representative designation:</b> {item.designation}</p>
+                              <p><b>Representative phone:</b> {item.representativePhone}</p>
+                              <p><b>Approximate members:</b> {item.approximateMembers?.toLocaleString() || "—"}</p>
+                              <p><b>Reason for joining:</b> {item.reasonForJoining}</p>
+                              <p><b>Additional information:</b> {item.additionalInformation || "—"}</p>
+                            </div>
+                          </details>
+                        </td>
+                        <td><Status value={item.status} /></td>
+                        <td><Status value={item.approvalEmailStatus} /></td>
+                      </tr>
+                    ))}
+                  </Table>
+                ) : (
+                  <EmptyState
+                    title={applicationTab === "review" ? "No open legacy requests" : "No rejected legacy requests"}
+                    description="New organization setup is handled through the OTP-verified Platform Owner workflow."
+                  />
+                )}
+                <Pagination page={data?.page || page} totalPages={data?.totalPages || 1} onPageChange={setPage} />
+              </Panel>
+            </div>
+          )}
+
           {section === "organizations" && (
             <div className="admin-data-grid">
-              <Panel title={editingOrganizationId ? "Edit organization" : "Create organization"}>
+              {selectedDetail?.kind === "organization" && (
+                <Panel
+                  title="Organization details"
+                  action={<Button type="button" variant="outline" className="button-small" onClick={() => setSelectedDetail(null)}>Close</Button>}
+                >
+                  {selectedDetail.loading ? <Spinner /> : (
+                    <div className="profile-facts">
+                      <div><span>Name</span><b>{selectedDetail.record.name}</b></div>
+                      <div><span>Type</span><b>{selectedDetail.record.type}</b></div>
+                      <div><span>Official email</span><b>{selectedDetail.record.officialEmail || "—"}</b></div>
+                      <div><span>Contact</span><b>{selectedDetail.record.contactPerson || "—"} · {selectedDetail.record.contactPhone || "—"}</b></div>
+                      <div><span>Address</span><b>{[selectedDetail.record.address, selectedDetail.record.city, selectedDetail.record.state, selectedDetail.record.country].filter(Boolean).join(", ") || "—"}</b></div>
+                      <div><span>Website</span><b>{selectedDetail.record.website || "—"}</b></div>
+                      <div><span>Approval</span><Status value={selectedDetail.record.approvalStatus || "approved"} /></div>
+                      <div><span>Account</span><Status value={selectedDetail.record.isActive === false ? "inactive" : "active"} /></div>
+                      <div><span>Main admin</span><b>{selectedDetail.candidates?.find((member) => member._id === selectedDetail.record.adminId)?.name || selectedDetail.record.adminId || "Unassigned"}</b></div>
+                      <div><span>Created</span><b>{formatDate(selectedDetail.record.createdAt)}</b></div>
+                      <div><span>Updated</span><b>{formatDate(selectedDetail.record.updatedAt)}</b></div>
+                    </div>
+                  )}
+                </Panel>
+              )}
+              {selectedDetail?.kind === "organization" && !selectedDetail.loading && (
+                <>
+                  <Panel title="Transfer main admin">
+                    <Notice type="info">
+                      The selected account must be active and have an active, verified organization membership. The server verifies eligibility and records the transfer.
+                    </Notice>
+                    <form className="admin-form-grid" onSubmit={transferMainAdmin}>
+                      <Field
+                        label="Search active members"
+                        value={adminCandidateSearch}
+                        onChange={(event) => setAdminCandidateSearch(event.target.value)}
+                        maxLength="100"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="button-small"
+                        onClick={() => searchOrganizationMembers(selectedDetail.record._id)}
+                      >
+                        Search members
+                      </Button>
+                      <SelectField
+                        label="New main admin"
+                        value={mainAdminTarget}
+                        onChange={(event) => setMainAdminTarget(event.target.value)}
+                      >
+                        <option value="">Select an active member</option>
+                        {selectedDetail.candidates
+                          ?.filter((member) =>
+                            member._id !== selectedDetail.record.adminId &&
+                            ["user", "passenger", "driver", "organizationAdmin", "organizationSubAdmin"].includes(member.role)
+                          )
+                          .map((member) => (
+                          <option key={member._id} value={member._id}>
+                            {member.name} · {member.email}
+                          </option>
+                          ))}
+                      </SelectField>
+                      <Field
+                        label="Audit reason (5-500 characters)"
+                        required
+                        value={mainAdminReason}
+                        maxLength="500"
+                        onChange={(event) => setMainAdminReason(event.target.value)}
+                      />
+                      <Button
+                        type="submit"
+                        disabled={!mainAdminTarget || mainAdminReason.trim().length < 5 || Boolean(workingId)}
+                      >
+                        Transfer main admin
+                      </Button>
+                    </form>
+                  </Panel>
+                  {selectedDetail.record.adminId && (
+                    <Panel title="Revoke main admin">
+                      <Notice type="info">
+                        Revocation removes organization access, invalidates the account's active sessions, and records the decision.
+                      </Notice>
+                      <form className="admin-form-grid" onSubmit={revokeMainAdmin}>
+                        <Field
+                          label="Audit reason (5-500 characters)"
+                          required
+                          value={mainAdminRevocationReason}
+                          maxLength="500"
+                          onChange={(event) => setMainAdminRevocationReason(event.target.value)}
+                        />
+                        <Button
+                          type="submit"
+                          variant="danger"
+                          disabled={mainAdminRevocationReason.trim().length < 5 || Boolean(workingId)}
+                        >
+                          Revoke main admin
+                        </Button>
+                      </form>
+                    </Panel>
+                  )}
+                  <Panel title="Organization and access-code history">
+                    {selectedDetail.history?.length ? (
+                      <Table headings={["Action", "Administrator", "Date", "Reason"]}>
+                        {selectedDetail.history.map((entry) => (
+                          <tr key={entry._id}>
+                            <td>{entry.action}</td>
+                            <td>{entry.admin?.name || "—"}</td>
+                            <td>{formatDate(entry.createdAt)}</td>
+                            <td>{entry.reason || "—"}</td>
+                          </tr>
+                        ))}
+                      </Table>
+                    ) : (
+                      <EmptyState
+                        title="No audit history found"
+                        description="Organization setup, membership code, administrator, and access-code actions will be listed here."
+                      />
+                    )}
+                    {organizationHistoryPage < organizationHistoryTotalPages && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="button-small"
+                        disabled={organizationHistoryLoading}
+                        onClick={() => loadOlderOrganizationHistory(selectedDetail.record._id)}
+                      >
+                        {organizationHistoryLoading ? "Loading history..." : "Load older history"}
+                      </Button>
+                    )}
+                  </Panel>
+                </>
+              )}
+              <Panel title="Edit organization">
+                {!editingOrganizationId ? (
+                  <Notice type="info">
+                    New organizations must be created through <a href="/platform-control/organization-setup">OTP-verified Organization Setup</a>.
+                  </Notice>
+                ) : (
                 <form className="admin-form-grid" onSubmit={saveOrganization}>
                   <Field label="Organization name" required value={organizationForm.name} maxLength="120" onChange={(event) => setOrganizationField("name", event.target.value)} />
                   <Field label="Short name (optional)" value={organizationForm.shortName} maxLength="40" onChange={(event) => setOrganizationField("shortName", event.target.value)} />
@@ -522,9 +998,8 @@ const AdminDataPage = () => {
                     }
                   />
                   <Notice type="info">
-                    Email domains are empty and pending until verified separately using official institutional evidence.
+                    Organization membership is managed through Organization Membership Codes; email domains do not determine eligibility.
                   </Notice>
-                  <Field label="Organization admin user ID (optional)" value={organizationForm.adminId} onChange={(event) => setOrganizationField("adminId", event.target.value)} />
                   <SelectField label="Account status" value={String(organizationForm.isActive)} onChange={(event) => setOrganizationField("isActive", event.target.value === "true")}>
                     <option value="true">Active</option>
                     <option value="false">Inactive</option>
@@ -548,99 +1023,32 @@ const AdminDataPage = () => {
                   )}
                   <Field label="Audit reason (optional, 5-500 chars)" value={organizationForm.reason} maxLength="500" onChange={(event) => setOrganizationField("reason", event.target.value)} />
                   <div className="inline-actions">
-                    <Button type="submit" disabled={workingId === (editingOrganizationId || "new")}>{editingOrganizationId ? "Save changes" : "Create organization"}</Button>
+                    <Button type="submit" disabled={workingId === (editingOrganizationId || "new")}>                    Save changes</Button>
                     {editingOrganizationId && <Button type="button" variant="outline" onClick={() => { setEditingOrganizationId(""); setOrganizationForm(emptyOrganization); }}>Cancel</Button>}
                   </div>
                 </form>
-              </Panel>
-              <Panel title="Verify an official email domain">
-                <form className="admin-form-grid" onSubmit={verifyDomain}>
-                  <SelectField
-                    label="Organization"
-                    required
-                    value={domainForm.organizationId}
-                    onChange={(event) =>
-                      setDomainForm((current) => ({
-                        ...current,
-                        organizationId: event.target.value,
-                      }))
-                    }
-                  >
-                    <option value="">Select an organization</option>
-                    {(data?.organizations || []).map((item) => (
-                      <option key={item._id} value={item._id}>
-                        {item.name}{item.city ? ` · ${item.city}` : ""}
-                      </option>
-                    ))}
-                  </SelectField>
-                  <Field
-                    label="Official institutional email domain"
-                    required
-                    maxLength="253"
-                    placeholder="example.ac.in"
-                    value={domainForm.domain}
-                    onChange={(event) =>
-                      setDomainForm((current) => ({
-                        ...current,
-                        domain: event.target.value,
-                      }))
-                    }
-                  />
-                  <Field
-                    label="Official evidence reviewed (audit reason)"
-                    required
-                    minLength="10"
-                    maxLength="500"
-                    value={domainForm.reason}
-                    onChange={(event) =>
-                      setDomainForm((current) => ({
-                        ...current,
-                        reason: event.target.value,
-                      }))
-                    }
-                  />
-                  <p className="field-note">
-                    Only SuperAdmins can approve a domain. Confirm its official association with the institution before submitting; common personal email providers are rejected.
-                  </p>
-                  <Button
-                    type="submit"
-                    disabled={
-                      !domainForm.organizationId ||
-                      domainForm.domain.trim().length === 0 ||
-                      domainForm.reason.trim().length < 10 ||
-                      workingId === `domain-${domainForm.organizationId}`
-                    }
-                  >
-                    Verify domain
-                  </Button>
-                </form>
+                )}
               </Panel>
               <Panel title="Organizations">
                 <form className="admin-search-form" onSubmit={(event) => { event.preventDefault(); setPage(1); setSearch(searchText.trim()); }}>
-                  <Field label="Search name, city or domain" value={searchText} maxLength="100" onChange={(event) => setSearchText(event.target.value)} />
+                  <Field label="Search organization name or city" value={searchText} maxLength="100" onChange={(event) => setSearchText(event.target.value)} />
                   <SelectField label="Account" value={activeFilter} onChange={(event) => { setPage(1); setActiveFilter(event.target.value); }}>
                     <option value="">All accounts</option><option value="true">Active</option><option value="false">Inactive</option>
                   </SelectField>
                   <Button type="submit" className="button-small">Search</Button>
                 </form>
                 {data?.organizations?.length ? (
-                  <Table headings={["Organization", "City", "Verified / pending domains", "Domain", "Approval", "Account", "Admin", "Actions"]}>
+                  <Table headings={["Organization", "City", "Approval", "Account", "Admin", "Actions"]}>
                     {data.organizations.map((item) => (
                       <tr key={item._id}>
                         <td><div className="admin-organization-cell"><OrganizationLogo name={item.name} shortName={item.shortName} /><div><strong>{item.name}</strong>{item.shortName && <><br /><span>{item.shortName}</span></>}<br /><span>{item.type}</span></div></div></td>
                         <td>{[item.city, item.state].filter(Boolean).join(", ") || "—"}</td>
-                        <td>
-                          <span>Verified: {item.verifiedDomains?.join(", ") || "—"}</span>
-                          <br />
-                          <span>Pending: {(item.allowedDomains || [])
-                            .filter((domain) => !(item.verifiedDomains || []).includes(domain))
-                            .join(", ") || "—"}</span>
-                        </td>
-                        <td><Status value={item.domainVerificationStatus || "pending"} /></td>
                         <td><Status value={item.approvalStatus || "approved"} /></td>
                         <td><Status value={item.isActive === false ? "inactive" : "active"} /></td>
                         <td>{item.adminId || "Unassigned"}</td>
-                        <td><Button type="button" variant="outline" className="button-small" onClick={() => {
+                        <td><div className="inline-actions">
+                          <Button type="button" variant="outline" className="button-small" onClick={() => loadDetails("organization", item._id)}>View</Button>
+                          <Button type="button" variant="outline" className="button-small" onClick={() => {
                           setEditingOrganizationId(item._id);
                           setOrganizationForm({
                             name: item.name,
@@ -650,13 +1058,13 @@ const AdminDataPage = () => {
                             state: item.state || "",
                             country: item.country || "",
                             address: item.address || "",
-                            adminId: item.adminId || "",
                             isActive: item.isActive !== false,
                             approvalStatus: item.approvalStatus || "approved",
                             approvalReason: item.approvalReason || "",
                             reason: "",
                           });
-                        }}>Edit</Button></td>
+                          }}>Edit</Button>
+                        </div></td>
                       </tr>
                     ))}
                   </Table>
@@ -669,26 +1077,70 @@ const AdminDataPage = () => {
           {section === "monitoring" && (
             <div className="admin-data-grid">
               <Panel title={`Rides (${data?.rides?.total || 0})`}>
-                {data?.rides?.rides?.length ? <Table headings={["Driver", "Route", "Departure", "Status"]}>
+                {selectedDetail?.kind === "ride" && (
+                  <Panel title="Ride details" action={<Button type="button" variant="outline" className="button-small" onClick={() => setSelectedDetail(null)}>Close</Button>}>
+                    {selectedDetail.loading ? <Spinner /> : (
+                      <div className="profile-facts">
+                        <div><span>Driver</span><b>{selectedDetail.record.driver?.name || "—"}</b></div>
+                        <div><span>Organization</span><b>{selectedDetail.record.driver?.organization?.name || "—"}</b></div>
+                        <div><span>Route</span><b>{rideLocation(selectedDetail.record, "pickup")} → {rideLocation(selectedDetail.record, "drop")}</b></div>
+                        <div><span>Departure</span><b>{formatDate(selectedDetail.record.departureTime)}</b></div>
+                        <div><span>Status</span><Status value={selectedDetail.record.status} /></div>
+                        <div><span>Vehicle</span><b>{selectedDetail.record.vehicleType}</b></div>
+                        <div><span>Seats</span><b>{selectedDetail.record.availableSeats} available of {selectedDetail.record.totalSeats}</b></div>
+                        <div><span>Price per seat</span><b>{selectedDetail.record.pricePerSeat}</b></div>
+                      </div>
+                    )}
+                  </Panel>
+                )}
+                <div className="ride-query-controls">
+                  <SelectField label="Ride status" value={monitorRideStatus} onChange={(event) => { setMonitorRideStatus(event.target.value); setMonitorRidePage(1); }}>
+                    <option value="">All statuses</option><option value="scheduled">Scheduled</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option>
+                  </SelectField>
+                  <Field label="Departure from" type="date" value={monitorRideFrom} onChange={(event) => { setMonitorRideFrom(event.target.value); setMonitorRidePage(1); }} />
+                  <Field label="Departure through" type="date" value={monitorRideTo} onChange={(event) => { setMonitorRideTo(event.target.value); setMonitorRidePage(1); }} />
+                </div>
+                {data?.rides?.rides?.length ? <Table headings={["Driver", "Route", "Departure", "Status", "Details"]}>
                   {data.rides.rides.map((ride) => <tr key={ride._id}>
                     <td><div className="admin-person-cell"><UserAvatar name={ride.driver?.name} size="small" /><div>{ride.driver?.name || "—"}<br /><span>{ride.driver?.organization?.name || ""}</span></div></div></td>
                     <td><div className="admin-ride-route"><VehicleVisual type={ride.vehicleType} className="admin-vehicle-visual" /><span>{rideLocation(ride, "pickup")} → {rideLocation(ride, "drop")}</span></div></td>
                     <td>{formatDate(ride.departureTime)}</td>
                     <td><Status value={ride.status} /></td>
+                    <td><Button type="button" variant="outline" className="button-small" onClick={() => loadDetails("ride", ride._id)}>View</Button></td>
                   </tr>)}
                 </Table> : <EmptyState title="No rides in scope" /> }
-                <Pagination page={data?.rides?.page || page} totalPages={data?.rides?.totalPages || 1} onPageChange={setPage} />
+                <Pagination page={data?.rides?.page || monitorRidePage} totalPages={data?.rides?.totalPages || 1} onPageChange={setMonitorRidePage} />
               </Panel>
               <Panel title={`Bookings (${data?.bookings?.total || 0})`}>
-                {data?.bookings?.bookings?.length ? <Table headings={["Passenger", "Driver", "Ride", "Status"]}>
+                {selectedDetail?.kind === "booking" && (
+                  <Panel title="Booking details" action={<Button type="button" variant="outline" className="button-small" onClick={() => setSelectedDetail(null)}>Close</Button>}>
+                    {selectedDetail.loading ? <Spinner /> : (
+                      <div className="profile-facts">
+                        <div><span>Passenger</span><b>{selectedDetail.record.passenger?.name || "—"}</b></div>
+                        <div><span>Driver</span><b>{selectedDetail.record.ride?.driver?.name || "—"}</b></div>
+                        <div><span>Route</span><b>{selectedDetail.record.ride ? `${rideLocation(selectedDetail.record.ride, "pickup")} → ${rideLocation(selectedDetail.record.ride, "drop")}` : "—"}</b></div>
+                        <div><span>Departure</span><b>{formatDate(selectedDetail.record.ride?.departureTime)}</b></div>
+                        <div><span>Status</span><Status value={selectedDetail.record.status} /></div>
+                        <div><span>Seats booked</span><b>{selectedDetail.record.seatsBooked}</b></div>
+                        <div><span>Total price</span><b>{selectedDetail.record.totalPrice}</b></div>
+                        <div><span>Active</span><b>{selectedDetail.record.isActive ? "Yes" : "No"}</b></div>
+                      </div>
+                    )}
+                  </Panel>
+                )}
+                <SelectField label="Booking status" value={monitorBookingStatus} onChange={(event) => { setMonitorBookingStatus(event.target.value); setMonitorBookingPage(1); }}>
+                  <option value="">All statuses</option><option value="pending">Pending</option><option value="confirmed">Confirmed</option><option value="rejected">Rejected</option><option value="cancelled">Cancelled</option>
+                </SelectField>
+                {data?.bookings?.bookings?.length ? <Table headings={["Passenger", "Driver", "Ride", "Status", "Details"]}>
                   {data.bookings.bookings.map((booking) => <tr key={booking._id}>
                     <td><div className="admin-person-cell"><UserAvatar name={booking.passenger?.name} size="small" />{booking.passenger?.name || "—"}</div></td>
                     <td><div className="admin-person-cell"><UserAvatar name={booking.ride?.driver?.name} size="small" />{booking.ride?.driver?.name || "—"}</div></td>
                     <td>{formatDate(booking.ride?.departureTime)}</td>
                     <td><Status value={booking.status} /></td>
+                    <td><Button type="button" variant="outline" className="button-small" onClick={() => loadDetails("booking", booking._id)}>View</Button></td>
                   </tr>)}
                 </Table> : <EmptyState title="No bookings in scope" /> }
-                <Pagination page={data?.bookings?.page || page} totalPages={data?.bookings?.totalPages || 1} onPageChange={setPage} />
+                <Pagination page={data?.bookings?.page || monitorBookingPage} totalPages={data?.bookings?.totalPages || 1} onPageChange={setMonitorBookingPage} />
               </Panel>
             </div>
           )}
@@ -696,6 +1148,9 @@ const AdminDataPage = () => {
           {section === "reports" && (
             <div className="admin-data-grid">
               <Panel title={`Reports (${data?.reports?.total || 0})`}>
+                <SelectField label="Report status" value={reportStatus} onChange={(event) => { setReportStatus(event.target.value); setReportPage(1); }}>
+                  <option value="">All statuses</option><option value="pending">Pending</option><option value="reviewed">Reviewed</option><option value="resolved">Resolved</option><option value="rejected">Rejected</option>
+                </SelectField>
                 {data?.reports?.reports?.length ? <Table headings={["Reporter", "Type / Description", "Booking", "Status", "Review"]}>
                   {data.reports.reports.map((report) => <tr key={report._id}>
                     <td>{report.user?.name || "—"}</td>
@@ -711,14 +1166,18 @@ const AdminDataPage = () => {
                     </td>
                   </tr>)}
                 </Table> : <EmptyState title="No reports in scope" description="Reports submitted by ride participants appear here." />}
-                <Pagination page={data?.reports?.page || page} totalPages={data?.reports?.totalPages || 1} onPageChange={setPage} />
+                <Pagination page={data?.reports?.page || reportPage} totalPages={data?.reports?.totalPages || 1} onPageChange={setReportPage} />
               </Panel>
               <Panel title={`Ratings (${data?.ratings?.total || 0}) · average ${Number(data?.ratings?.summary?.average || 0).toFixed(2)}`}>
+                <SelectField label="Rating" value={ratingValue} onChange={(event) => { setRatingValue(event.target.value); setRatingPage(1); }}>
+                  <option value="">All ratings</option><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option>
+                </SelectField>
                 {data?.ratings?.ratings?.length ? <Table headings={["Reviewer", "Reviewed user", "Rating", "Review", "Date"]}>
                   {data.ratings.ratings.map((rating) => <tr key={rating._id}>
                     <td>{rating.reviewer?.name || "—"}</td><td>{rating.reviewee?.name || "—"}</td><td>{rating.rating}/5</td><td>{rating.review || "—"}</td><td>{formatDate(rating.createdAt)}</td>
                   </tr>)}
                 </Table> : <EmptyState title="No reviews in scope" />}
+                <Pagination page={data?.ratings?.page || ratingPage} totalPages={data?.ratings?.totalPages || 1} onPageChange={setRatingPage} />
               </Panel>
             </div>
           )}
@@ -769,6 +1228,9 @@ const AdminDataPage = () => {
 
           {section === "audit" && (
             <Panel title={`Audit events (${data?.total || 0})`}>
+              <SelectField label="Record type" value={auditEntityType} onChange={(event) => { setAuditEntityType(event.target.value); setPage(1); }}>
+                <option value="">All record types</option><option value="user">User</option><option value="organization">Organization</option><option value="driverApplication">Driver application</option><option value="identityVerification">Identity verification</option><option value="report">Report</option>
+              </SelectField>
               {data?.auditLogs?.length ? <Table headings={["Time", "Administrator", "Action", "Organization", "Entity", "Reason"]}>
                 {data.auditLogs.map((entry) => <tr key={entry._id}>
                   <td>{formatDate(entry.createdAt)}</td>

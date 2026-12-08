@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { errorMessage } from "../api/client";
 import { notificationsApi } from "../api/notifications";
+import { useAuth } from "../context/AuthContext";
 import { useSocket } from "../context/SocketContext";
 import { Button, EmptyState, Notice, PageHeading, Panel, SelectField, Spinner, formatDate } from "../components/UI";
 
@@ -16,8 +17,13 @@ const notificationTypes = [
   "ride_cancelled",
   "driver_application_approved",
   "driver_application_rejected",
+  "driver_application_submitted",
   "identity_verification_approved",
   "identity_verification_rejected",
+  "identity_verification_submitted",
+  "rating_received",
+  "organization_access_ready",
+  "organization_membership_updated",
   "account_security",
 ];
 
@@ -40,6 +46,7 @@ const notificationIcon = (type) => {
 
 const NotificationsPage = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { setUnreadCount, refreshUnreadCount, clearNotificationError } = useSocket();
   const [items, setItems] = useState([]);
   const [page, setPage] = useState(1);
@@ -90,8 +97,16 @@ const NotificationsPage = () => {
       refreshUnreadCount().catch((requestError) => setError(errorMessage(requestError)));
       if (page === 1) load(1).catch((requestError) => setError(errorMessage(requestError)));
     };
+    const refreshOnReconnect = () => {
+      refreshUnreadCount().catch((requestError) => setError(errorMessage(requestError)));
+      load(page).catch((requestError) => setError(errorMessage(requestError)));
+    };
     window.addEventListener("avonex:notification", refreshOnSocket);
-    return () => window.removeEventListener("avonex:notification", refreshOnSocket);
+    window.addEventListener("avonex:notifications-reconnect", refreshOnReconnect);
+    return () => {
+      window.removeEventListener("avonex:notification", refreshOnSocket);
+      window.removeEventListener("avonex:notifications-reconnect", refreshOnReconnect);
+    };
   }, [page, readFilter, typeFilter]);
 
   const markRead = async (notificationId) => {
@@ -141,15 +156,22 @@ const NotificationsPage = () => {
       navigate("/driver/bookings");
     } else if (item.relatedBooking) navigate("/bookings");
     else if (item.relatedRide) navigate(`/rides/${item.relatedRide}`);
-    else if (item.type?.startsWith("driver_application_")) navigate("/driver-application");
-    else if (item.type?.startsWith("identity_verification_")) navigate("/profile");
+    else if (item.type?.startsWith("driver_application_")) {
+      navigate(user?.role === "superAdmin" ? "/platform-control/review-center" : "/driver-application");
+    } else if (item.type?.startsWith("identity_verification_")) {
+      navigate(
+        user?.role === "superAdmin"
+          ? "/platform-control/review-center#identity-verifications"
+          : "/profile"
+      );
+    }
   };
   const todayItems = items.filter((item) => isToday(item.createdAt));
   const earlierItems = items.filter((item) => !isToday(item.createdAt));
 
   return (
     <div className="page">
-      <PageHeading eyebrow="YOUR UPDATES" title="Notifications" description="Booking and ride updates from your AVONEX community." action={items.some((item) => !item.isRead) && <Button variant="outline" onClick={markAll}>Mark all read</Button>} />
+      <PageHeading eyebrow="YOUR UPDATES" title="Notifications" description="Private account, organization, identity, ride, booking and driver updates." action={items.some((item) => !item.isRead) && <Button variant="outline" onClick={markAll}>Mark all read</Button>} />
       {error && <Notice>{error}</Notice>}
       <div className="notification-filters">
         <SelectField

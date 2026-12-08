@@ -31,12 +31,37 @@ const DriverApplicationPage = () => {
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState("");
 
   useEffect(() => {
     if (!driverApplication && !driverApplicationLoading) {
       refreshDriverApplication();
     }
   }, [driverApplication, driverApplicationLoading, refreshDriverApplication]);
+
+  useEffect(() => {
+    if (!["user", "driver"].includes(user?.role)) {
+      setHistory([]);
+      setHistoryLoading(false);
+      return;
+    }
+    let active = true;
+    setHistoryLoading(true);
+    setHistoryError("");
+    driverApplicationsApi.history()
+      .then((applications) => {
+        if (active) setHistory(applications || []);
+      })
+      .catch((requestError) => {
+        if (active) setHistoryError(errorMessage(requestError));
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false);
+      });
+    return () => { active = false; };
+  }, [driverApplication?.updatedAt, user?.role]);
 
   const update = (key) => (event) =>
     setForm((current) => ({ ...current, [key]: event.target.value }));
@@ -165,6 +190,30 @@ const DriverApplicationPage = () => {
             </Notice>
           </Panel>
         </div>
+      )}
+      {!driverApplicationLoading && (
+        <Panel title="Application history">
+          {historyError && <Notice>{historyError}</Notice>}
+          {historyLoading ? (
+            <Spinner label="Loading application history..." />
+          ) : history.length ? (
+            <div className="profile-facts">
+              {history.map((application) => (
+                <div key={application.id}>
+                  <span>
+                    <Status value={application.status} /> · {formatDate(application.createdAt)}
+                  </span>
+                  <b>
+                    {application.vehicleType} · {application.vehicleNumber} · License {application.licenseNumber || "not available"}
+                  </b>
+                  {application.rejectionReason && <small>{application.rejectionReason}</small>}
+                </div>
+              ))}
+            </div>
+          ) : !historyError ? (
+            <Notice type="info">No previous driver applications were found.</Notice>
+          ) : null}
+        </Panel>
       )}
     </div>
   );

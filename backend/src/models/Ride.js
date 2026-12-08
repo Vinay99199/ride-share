@@ -33,6 +33,11 @@ const pointSchema = new mongoose.Schema(
 
 const rideSchema = new mongoose.Schema(
   {
+    organization: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Organization",
+      index: true,
+    },
     driver: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -138,6 +143,7 @@ rideSchema.index({ status: 1, availableSeats: 1, departureTime: 1 });
 rideSchema.index({ driver: 1, departureTime: 1, status: 1 });
 rideSchema.index({ driver: 1, status: 1, departureTime: 1 });
 rideSchema.index({ driver: 1, createdAt: -1 });
+rideSchema.index({ organization: 1, status: 1, departureTime: 1 });
 
 const Ride = mongoose.model("Ride", rideSchema);
 

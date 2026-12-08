@@ -6,6 +6,12 @@ export const ProtectedRoute = () => {
   const { user, loading, token, authError, refreshProfile } = useAuth();
   const location = useLocation();
   if (loading) return <Spinner label="Restoring your secure session..." />;
+  if (
+    user?.role === "superAdmin" &&
+    !location.pathname.startsWith("/platform-control")
+  ) {
+    return <Navigate to="/platform-control" replace />;
+  }
   if (token && authError) {
     return (
       <main className="session-error">
@@ -24,6 +30,14 @@ export const AdminRoute = () => {
   if (!["organizationAdmin", "superAdmin"].includes(user?.role)) {
     return <Navigate to="/app" replace />;
   }
+  return <Outlet />;
+};
+
+export const PlatformOwnerRoute = () => {
+  const { user, loading } = useAuth();
+  if (loading) return <Spinner label="Restoring your secure Platform Owner session..." />;
+  if (!user) return <Navigate to="/platform-control/login" replace />;
+  if (user.role !== "superAdmin") return <Navigate to="/" replace />;
   return <Outlet />;
 };
 
@@ -74,8 +88,8 @@ export const DriverAccountRoute = () => {
 
 export const OrganizationRoute = () => {
   const { user } = useAuth();
-  if (user?.role !== "organization") {
-    return <Navigate to={["organizationAdmin", "superAdmin"].includes(user?.role) ? "/admin" : "/app"} replace />;
+  if (!["organization", "organizationAdmin", "organizationSubAdmin"].includes(user?.role)) {
+    return <Navigate to={user?.role === "superAdmin" ? "/admin" : "/app"} replace />;
   }
   return <Outlet />;
 };

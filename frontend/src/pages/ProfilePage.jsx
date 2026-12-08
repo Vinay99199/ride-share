@@ -8,6 +8,7 @@ import { usersApi } from "../api/users";
 import LocationPicker from "../components/LocationPicker";
 import ReviewCard from "../components/ReviewCard";
 import IdentityVerificationPanel from "../components/IdentityVerificationPanel";
+import OrganizationMembershipPanel from "../components/OrganizationMembershipPanel";
 import {
   Button,
   EmptyState,
@@ -237,7 +238,9 @@ const ProfilePage = () => {
               </form>
             </Panel>
 
-            <Panel title="Organization">
+            {["user", "passenger", "driver"].includes(user?.role) ? (
+              <OrganizationMembershipPanel />
+            ) : <Panel title="Organization">
               {organizations.length ? (
                 <div className="organization-profile-list">
                   {organizations.map((organization) => (
@@ -254,7 +257,6 @@ const ProfilePage = () => {
                         <div><span>Type</span><b>{organization.type}</b></div>
                         <div><span>Status</span><Status value={organization.isActive ? "active" : "inactive"} /></div>
                         <div><span>Members</span><b>{organization.memberCount ?? 0}</b></div>
-                        <div><span>Allowed email domains</span><b>{organization.allowedDomains?.join(", ") || "Not available"}</b></div>
                       </div>
                     </div>
                   ))}
@@ -262,7 +264,7 @@ const ProfilePage = () => {
               ) : (
                 <EmptyState illustration="campus" title="No organization details" description="This account is not associated with an organization record." />
               )}
-            </Panel>
+            </Panel>}
           </div>
 
           <Panel title="Account services" className="account-services-panel">

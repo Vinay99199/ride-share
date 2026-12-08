@@ -7,12 +7,25 @@ import campus from "../assets/illustrations/campus.svg";
 import verification from "../assets/illustrations/verification.svg";
 import car from "../assets/vehicles/car.svg";
 import bike from "../assets/vehicles/bike.svg";
-import carpoolPhoto from "../assets/photography/auth-carpool.webp";
 import passengerPhoto from "../assets/photography/passenger-city.webp";
 import passengerJourneyPhoto from "../assets/photography/passenger-roadtrip.webp";
 import driverPhoto from "../assets/photography/driver-commute.webp";
 import campusPhoto from "../assets/photography/campus-community.webp";
 import campusLifePhoto from "../assets/photography/campus-life.webp";
+
+const pexelsUrl = (id, width) =>
+  `https://images.pexels.com/photos/${id}/pexels-photo-${id}.jpeg?auto=compress&cs=tinysrgb&w=${width}`;
+
+const pexelsPhoto = (id, alt) => ({
+  src: pexelsUrl(id, 1200),
+  srcSet: [480, 768, 1200, 1600]
+    .map((width) => `${pexelsUrl(id, width)} ${width}w`)
+    .join(", "),
+  sizes: "(max-width: 760px) 100vw, (max-width: 1200px) 60vw, 50vw",
+  width: 1200,
+  height: 800,
+  alt,
+});
 
 const illustrations = {
   mobility: { src: mobilityHero, alt: "A shared car journey through a connected city" },
@@ -24,35 +37,51 @@ const illustrations = {
 };
 
 const photographs = {
-  carpool: {
-    src: carpoolPhoto,
-    alt: "A driver and passenger sharing a city car journey",
-    fallback: "mobility",
-  },
+  carpool: pexelsPhoto(
+    4606345,
+    "A driver and passenger sharing a city car journey",
+  ),
+  landingHero: pexelsPhoto(
+    3753039,
+    "Friends sharing a convertible during a sunset road trip",
+  ),
+  employeeCommute: pexelsPhoto(
+    8554428,
+    "Two professionals commuting together through a city transit station",
+  ),
+  officeBuilding: pexelsPhoto(
+    358549,
+    "Modern office buildings in a city center",
+  ),
   passenger: {
     src: passengerPhoto,
     alt: "Friends travelling together in a car",
-    fallback: "mobility",
+    width: 1200,
+    height: 800,
   },
   passengerJourney: {
     src: passengerJourneyPhoto,
     alt: "Passengers sharing a road trip",
-    fallback: "mobility",
+    width: 1200,
+    height: 800,
   },
   driver: {
     src: driverPhoto,
     alt: "A professional driver at the wheel",
-    fallback: "mobility",
+    width: 1200,
+    height: 800,
   },
   campus: {
     src: campusPhoto,
     alt: "Students walking together on a campus",
-    fallback: "campus",
+    width: 1200,
+    height: 800,
   },
   campusLife: {
     src: campusLifePhoto,
     alt: "Students walking outside a university building",
-    fallback: "campus",
+    width: 1200,
+    height: 800,
   },
 };
 
@@ -92,16 +121,32 @@ export const PhotoImage = ({
   className = "",
   priority = false,
   decorative = false,
+  sizes,
 }) => {
   const [failedKind, setFailedKind] = useState("");
   const photograph = photographs[kind] || photographs.carpool;
-  const fallback = illustrations[photograph.fallback] || illustrations.mobility;
   const failed = failedKind === kind;
+
+  if (failed) {
+    return (
+      <span
+        className={`avonex-photo photo-fallback ${className}`.trim()}
+        role={decorative ? undefined : "img"}
+        aria-label={decorative ? undefined : alt || photograph.alt}
+        aria-hidden={decorative ? "true" : undefined}
+        style={{ aspectRatio: `${photograph.width || 3} / ${photograph.height || 2}` }}
+      />
+    );
+  }
 
   return (
     <img
       className={`avonex-photo ${className}`.trim()}
-      src={failed ? fallback.src : photograph.src}
+      src={photograph.src}
+      srcSet={photograph.srcSet}
+      sizes={sizes || photograph.sizes}
+      width={photograph.width}
+      height={photograph.height}
       alt={decorative ? "" : alt || photograph.alt}
       aria-hidden={decorative ? "true" : undefined}
       loading={priority ? "eager" : "lazy"}

@@ -16,6 +16,7 @@ import {
   Notice,
   PageHeading,
   Panel,
+  PhotoHero,
   RideCard,
   SelectField,
   Spinner,
@@ -187,7 +188,14 @@ export const RideSearchPage = () => {
 
   return (
     <div className="page">
-      <PageHeading eyebrow="RIDE MATCHING" title="Find your next ride" description="Search a place or select it on the map, then compare rides with available seats." />
+      <PhotoHero
+        image="carpool"
+        className="ride-search-photo-hero"
+        eyebrow="RIDE MATCHING"
+        title="Find your next ride"
+        description="Search a place or select it on the map, then compare rides with available seats."
+        note="Illustrative carpool photography · Pexels"
+      />
       <Panel className="search-panel">
         <form className="search-form" onSubmit={(event) => { event.preventDefault(); search(1); }}>
           <div className="coordinate-fields">
@@ -253,7 +261,11 @@ export const RideSearchPage = () => {
           )}
         </>
       ) : (
-        <EmptyState title="No rides match those filters" description="Try a different date, route, radius, or seat count." />
+        <EmptyState
+          title="No rides match those filters"
+          description="Try a different date, route, radius, or seat count."
+          photo="passengerJourney"
+        />
       )}
     </div>
   );
@@ -367,6 +379,151 @@ export const CreateRidePage = () => {
           <div className="guidance-step"><span>03</span><div><b>Eligibility is enforced server-side</b><p>This page does not grant driver access; the protected API verifies approval.</p></div></div>
         </Panel>
       </div>
+    </div>
+  );
+};
+
+export const EditRidePage = () => {
+  const { rideId } = useParams();
+  const navigate = useNavigate();
+  const [form, setForm] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    ridesApi.get(rideId)
+      .then((ride) => {
+        if (!active) return;
+        const toLocalDateTime = (value) => {
+          const date = new Date(value);
+          date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+          return date.toISOString().slice(0, 16);
+        };
+        setForm({
+          pickupLocation: {
+            coordinates: ride.pickupLocation?.coordinates,
+            name: ride.pickupLocationName || "",
+            address: ride.pickupAddress || "",
+          },
+          dropLocation: {
+            coordinates: ride.dropLocation?.coordinates,
+            name: ride.dropLocationName || "",
+            address: ride.dropAddress || "",
+          },
+          departureTime: toLocalDateTime(ride.departureTime),
+          totalSeats: String(ride.totalSeats),
+          pricePerSeat: String(ride.pricePerSeat),
+          vehicleType: ride.vehicleType,
+        });
+      })
+      .catch((requestError) => {
+        if (active) setError(errorMessage(requestError));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [rideId]);
+
+  const update = (key) => (event) => {
+    setForm((current) => ({ ...current, [key]: event.target.value }));
+  };
+  const submit = async (event) => {
+    event.preventDefault();
+    setError("");
+    const departureDate = new Date(form.departureTime);
+    const pickupCoordinates = form.pickupLocation?.coordinates;
+    const dropCoordinates = form.dropLocation?.coordinates;
+    const seats = Number(form.totalSeats);
+    const price = Number(form.pricePerSeat);
+    if (
+      Number.isNaN(departureDate.getTime()) ||
+      departureDate.getTime() <= Date.now() ||
+      ![pickupCoordinates, dropCoordinates].every(
+        (coordinates) =>
+          Array.isArray(coordinates) &&
+          coordinates.length === 2 &&
+          coordinates.every(Number.isFinite) &&
+          coordinates[0] >= -180 &&
+          coordinates[0] <= 180 &&
+          coordinates[1] >= -90 &&
+          coordinates[1] <= 90
+      ) ||
+      !Number.isInteger(seats) ||
+      seats < 1 ||
+      !Number.isFinite(price) ||
+      price < 0
+    ) {
+      setError("Choose pickup and drop locations, a future departure time, valid seats, and a non-negative price.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const body = {
+        pickupLocation: {
+          longitude: pickupCoordinates[0],
+          latitude: pickupCoordinates[1],
+          name: form.pickupLocation.name,
+          address: form.pickupLocation.address,
+        },
+        dropLocation: {
+          longitude: dropCoordinates[0],
+          latitude: dropCoordinates[1],
+          name: form.dropLocation.name,
+          address: form.dropLocation.address,
+        },
+        departureTime: departureDate.toISOString(),
+        totalSeats: seats,
+        pricePerSeat: price,
+        vehicleType: form.vehicleType,
+      };
+      const result = await ridesApi.update(rideId, body);
+      navigate(`/rides/${result.ride._id}`, { state: { message: result.message } });
+    } catch (requestError) {
+      setError(errorMessage(requestError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="page">
+      <PageHeading eyebrow="DRIVER TOOLS" title="Edit ride" description="Only your own scheduled ride can be edited. The server prevents changes after departure or while bookings are active." />
+      {loading ? <Spinner /> : form ? (
+        <Panel title="Ride details">
+          <form className="form-stack" onSubmit={submit}>
+            {error && <Notice>{error}</Notice>}
+            <LocationPicker
+              label="Pickup location"
+              required
+              value={form.pickupLocation}
+              onChange={(pickupLocation) => setForm((current) => ({ ...current, pickupLocation }))}
+            />
+            <LocationPicker
+              label="Drop location"
+              required
+              value={form.dropLocation}
+              onChange={(dropLocation) => setForm((current) => ({ ...current, dropLocation }))}
+            />
+            <Field label="Departure time" type="datetime-local" required min={getLocalDateTimeMinimum()} value={form.departureTime} onChange={update("departureTime")} />
+            <div className="form-row">
+              <Field label="Total seats" type="number" min="1" step="1" required value={form.totalSeats} onChange={update("totalSeats")} />
+              <Field label="Price per seat" type="number" min="0" step="any" required value={form.pricePerSeat} onChange={update("pricePerSeat")} />
+            </div>
+            <SelectField label="Vehicle type" value={form.vehicleType} onChange={update("vehicleType")}>
+              <option value="car">Car</option>
+              <option value="bike">Bike</option>
+            </SelectField>
+            <div className="inline-actions">
+              <Button type="submit" disabled={busy}>{busy ? "Saving ride..." : "Save changes"}</Button>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => navigate(`/rides/${rideId}`)}>Cancel</Button>
+            </div>
+          </form>
+        </Panel>
+      ) : <Notice>{error || "Ride not found."}</Notice>}
     </div>
   );
 };
@@ -508,6 +665,11 @@ export const MyRidesPage = () => {
                   <Link className="button button-outline button-small" to={`/rides/${ride._id}`}>
                     Manage ride
                   </Link>
+                  {ride.status === "scheduled" && !ride.startedAt && (
+                    <Link className="button button-outline button-small" to={`/rides/${ride._id}/edit`}>
+                      Edit ride
+                    </Link>
+                  )}
                   {ride.status === "scheduled" && (
                     <Link className="button button-outline button-small" to={`/rides/${ride._id}/tracking`}>
                       Tracking controls
@@ -542,6 +704,7 @@ export const MyRidesPage = () => {
         </div>
       ) : (
         <EmptyState
+          photo="driver"
           title={completedOnly ? "No completed rides yet" : trackingOnly ? "No active rides" : "No rides yet"}
           description={completedOnly ? "Completed rides will appear here." : trackingOnly ? "Create or start a scheduled ride to manage live tracking." : "Create a ride to offer seats to your community."}
           action={!completedOnly && <Link className="button button-outline" to="/rides/create">Create a ride</Link>}

@@ -8,6 +8,7 @@ import {
 } from "../api/client";
 import { driverApplicationsApi } from "../api/driverApplications";
 import { usersApi } from "../api/users";
+import { organizationsApi } from "../api/organizations";
 
 const AuthContext = createContext(null);
 
@@ -37,6 +38,7 @@ export const AuthProvider = ({ children }) => {
   const [logoutWarning, setLogoutWarning] = useState("");
   const [driverApplication, setDriverApplication] = useState(null);
   const skipSessionValidation = useRef(false);
+  const rotatedFromToken = useRef(null);
   const [driverApplicationLoading, setDriverApplicationLoading] = useState(
     Boolean(getStoredToken())
   );
@@ -46,6 +48,8 @@ export const AuthProvider = ({ children }) => {
 
   const clearSession = useCallback(() => {
     driverApplicationRequest.current += 1;
+    rotatedFromToken.current = null;
+    skipSessionValidation.current = false;
     clearStoredToken();
     setToken(null);
     setUser(null);
@@ -74,12 +78,21 @@ export const AuthProvider = ({ children }) => {
     setAuthError("");
     const request = usersApi.me()
       .then((profile) => {
-        if (getStoredToken() === activeToken) setUser(profile);
+        if (
+          getStoredToken() === activeToken ||
+          rotatedFromToken.current === activeToken
+        ) {
+          setUser(profile);
+        }
         return profile;
       })
       .catch((error) => {
         if (getStoredToken() !== activeToken) return null;
-        if (error.response?.status === 401) {
+        if (error.sessionRefreshUnavailable) {
+          setAuthError(
+            "Your session could not be refreshed because the service is temporarily unavailable. Please try again."
+          );
+        } else if (error.response?.status === 401) {
           clearSession();
         } else {
           setAuthError(sessionRestoreErrorMessage(error));
@@ -89,7 +102,15 @@ export const AuthProvider = ({ children }) => {
       .finally(() => {
         if (sessionRestoreRequest.current?.promise === request) {
           sessionRestoreRequest.current = null;
-          if (getStoredToken() === activeToken) setLoading(false);
+          if (
+            getStoredToken() === activeToken ||
+            rotatedFromToken.current === activeToken
+          ) {
+            setLoading(false);
+            if (rotatedFromToken.current === activeToken) {
+              rotatedFromToken.current = null;
+            }
+          }
         }
       });
 
@@ -102,9 +123,21 @@ export const AuthProvider = ({ children }) => {
       clearSession();
       setAuthNotice("Your session has expired or is no longer valid. Please sign in again.");
     };
+    const handleTokenRefreshed = (event) => {
+      const { token: refreshedToken, previousToken } = event.detail || {};
+      if (!refreshedToken || !previousToken || previousToken !== token) return;
+      rotatedFromToken.current = previousToken;
+      skipSessionValidation.current = true;
+      setToken(refreshedToken);
+      setAuthError("");
+    };
     window.addEventListener("avonex:unauthorized", handleUnauthorized);
-    return () => window.removeEventListener("avonex:unauthorized", handleUnauthorized);
-  }, [clearSession]);
+    window.addEventListener("avonex:token-refreshed", handleTokenRefreshed);
+    return () => {
+      window.removeEventListener("avonex:unauthorized", handleUnauthorized);
+      window.removeEventListener("avonex:token-refreshed", handleTokenRefreshed);
+    };
+  }, [clearSession, token]);
 
   useEffect(() => {
     if (!token) {
@@ -116,7 +149,6 @@ export const AuthProvider = ({ children }) => {
 
     if (skipSessionValidation.current) {
       skipSessionValidation.current = false;
-      setLoading(false);
       setAuthError("");
       return;
     }
@@ -211,6 +243,11 @@ export const AuthProvider = ({ children }) => {
   const login = useCallback(async (credentials) =>
     installSession(await authApi.login(credentials)), [installSession]);
 
+  const loginOrganization = useCallback(async (credentials) => {
+    const result = await organizationsApi.verifyLoginOtp(credentials);
+    return installSession(result);
+  }, [installSession]);
+
   const logout = useCallback(async () => {
     let revoked = false;
     try {
@@ -227,6 +264,12 @@ export const AuthProvider = ({ children }) => {
     return revoked;
   }, [clearSession]);
 
+  const logoutAll = useCallback(async () => {
+    await authApi.logoutAll();
+    clearSession();
+    setLogoutWarning("");
+  }, [clearSession]);
+
   const clearLogoutWarning = useCallback(() => setLogoutWarning(""), []);
   const updateUser = useCallback((profile) => setUser(profile), []);
   const refreshProfile = restoreSession;
@@ -241,7 +284,9 @@ export const AuthProvider = ({ children }) => {
       logoutWarning,
       clearLogoutWarning,
       login,
+      loginOrganization,
       logout,
+      logoutAll,
       installSession,
       updateUser,
       restoreSession,
@@ -259,7 +304,9 @@ export const AuthProvider = ({ children }) => {
       authNotice,
       logoutWarning,
       login,
+      loginOrganization,
       logout,
+      logoutAll,
       installSession,
       clearLogoutWarning,
       updateUser,

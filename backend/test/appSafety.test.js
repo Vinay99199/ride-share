@@ -21,12 +21,38 @@ test("API responses include security headers, bounded body parsing, health, and 
     const health = await healthResponse.json();
     assert.ok(["ok", "unavailable"].includes(health.status));
 
+    const refreshResponse = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: "POST",
+      headers: {
+        origin: "http://127.0.0.1:5173",
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+    assert.equal(refreshResponse.status, 401);
+    assert.equal(refreshResponse.headers.get("access-control-allow-credentials"), "true");
+    assert.match(refreshResponse.headers.get("set-cookie"), /HttpOnly/i);
+    assert.match(refreshResponse.headers.get("set-cookie"), /Path=\/api\/auth/i);
+
     const missingResponse = await fetch(`${baseUrl}/api/not-a-route`);
     assert.equal(missingResponse.status, 404);
     assert.deepEqual(await missingResponse.json(), {
       success: false,
       message: "API endpoint not found",
     });
+
+    for (const [path, method] of [
+      ["/api/organizations/applications", "POST"],
+      ["/api/admin/organizations", "POST"],
+      ["/api/admin/organization-applications/invalid/status", "PATCH"],
+    ]) {
+      const response = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      assert.equal(response.status, 404, `${method} ${path} must remain unavailable`);
+    }
 
     const malformedResponse = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",

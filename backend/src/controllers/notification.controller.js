@@ -107,7 +107,7 @@ export const createNotificationController = ({
       const notification = await NotificationModel.findOneAndUpdate(
         { _id: notificationId, recipient: req.user._id },
         { $set: { isRead: true } },
-        { new: true, runValidators: true }
+        { returnDocument: "after", runValidators: true }
       );
       if (!notification) {
         return res.status(404).json({

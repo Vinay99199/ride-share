@@ -32,6 +32,9 @@ const response = () => ({
     this.body = body;
     return this;
   },
+  clearCookie() {
+    return this;
+  },
 });
 
 const query = (value) => ({
@@ -398,6 +401,11 @@ test("password changes verify the current password and invalidate prior sessions
       notifyAfterCommit: async (items) => events.push(...items),
     },
     disconnectSockets: async (id) => assert.equal(String(id), userId),
+    sessions: {
+      revokeAllRefreshTokens: async () => {},
+      issueRefreshToken: async () => ({ token: "replacement-refresh-token" }),
+    },
+    setRefreshCookie: () => {},
   };
 
   let res = response();
@@ -431,6 +439,69 @@ test("password changes verify the current password and invalidate prior sessions
   assert.equal(update.$set.password, "hashed:NewPassword1!");
   assert.equal(update.$set.authVersion, 1);
   assert.equal(events[0].type, "account_security");
+});
+
+test("Main Admin password changes keep the organization code stable", async () => {
+  let organizationUpdate;
+  const organization = {
+    organizationCode: "AVX-ORG-STABLE01",
+    organizationPasswordHash: "old-organization-hash",
+  };
+  const UserModel = {
+    findById: () => ({
+      select: async () => ({
+        _id: userId,
+        password: "old-user-hash",
+        authVersion: 0,
+        role: "organizationAdmin",
+        organization: organizationId,
+      }),
+    }),
+    findOneAndUpdate: async () => ({
+      _id: userId,
+      name: "Main Admin",
+      email: "admin@gmail.com",
+      phone: "555",
+      role: "organizationAdmin",
+      organization: organizationId,
+    }),
+  };
+  const res = response();
+  await changePassword(
+    {
+      user: { _id: userId },
+      body: { currentPassword: "current", newPassword: "NewPassword1!" },
+    },
+    res,
+    {
+      UserModel,
+      OrganizationModel: {
+        findById: () => ({ select: async () => organization }),
+        findByIdAndUpdate: async (_id, update) => {
+          organizationUpdate = update;
+          organization.organizationPasswordHash =
+            update.$set.organizationPasswordHash;
+        },
+      },
+      bcryptLibrary: {
+        compare: async (plain, hash) =>
+          plain === "current" && hash === "old-user-hash",
+        hash: async (plain) => `hashed:${plain}`,
+      },
+      tokenGenerator: () => "updated-token",
+      notifications: { notifyAfterCommit: async () => {} },
+      disconnectSockets: async () => {},
+      sessions: {
+        revokeAllRefreshTokens: async () => {},
+        issueRefreshToken: async () => ({ token: "refresh-token" }),
+      },
+      setRefreshCookie: () => {},
+    }
+  );
+  assert.equal(res.statusCode, 200);
+  assert.equal(organization.organizationCode, "AVX-ORG-STABLE01");
+  assert.equal(organizationUpdate.$set.organizationPasswordHash, "hashed:NewPassword1!");
+  assert.equal(Object.hasOwn(organizationUpdate.$set, "organizationCode"), false);
 });
 
 test("email change keeps the old address until an organization-domain OTP is verified", async () => {
@@ -495,10 +566,16 @@ test("email change keeps the old address until an organization-domain OTP is ver
 
   const dependencies = {
     UserModel,
+    OrganizationModel,
     tokenGenerator: (_id, version) => `new-session:${version}`,
     notifications: notificationSink,
     disconnectSockets: async () => {},
     secret,
+    sessions: {
+      revokeAllRefreshTokens: async () => {},
+      issueRefreshToken: async () => ({ token: "replacement-refresh-token" }),
+    },
+    setRefreshCookie: () => {},
   };
   let res = response();
   await confirmEmailChange(

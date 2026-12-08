@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "node src/server.js",
     "start": "node src/server.js",
+    "bootstrap:platform-owner": "node scripts/bootstrapPlatformOwner.js",
+    "migrate:organization-codes": "node scripts/migrateOrganizationCodes.js",
+    "reset:test-data": "node scripts/resetTestData.js",
     "seed:organizations": "node scripts/seedOrganizations.js",
     "test": "node --test"
   },
@@ -15,6 +18,7 @@
   "type": "module",
   "dependencies": {
     "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.5",
     "express": "^5.2.1",

@@ -134,7 +134,7 @@ export const createTrackingService = ({
     const startedRide = await RideModel.findOneAndUpdate(
       { _id: ride._id, driver: userId, status: "scheduled", startedAt: null },
       { $set: { startedAt: now(), trackingActive: true } },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
     if (!startedRide) {
       throw trackingError(409, "Ride status changed before it could be started");
@@ -156,7 +156,7 @@ export const createTrackingService = ({
     const updatedRide = await RideModel.findOneAndUpdate(
       { _id: ride._id, driver: userId, status: "scheduled", trackingActive: false },
       { $set: { trackingActive: true } },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
     if (!updatedRide) {
       throw trackingError(409, "Ride status changed before sharing could start");
@@ -174,7 +174,7 @@ export const createTrackingService = ({
     const updatedRide = await RideModel.findOneAndUpdate(
       { _id: ride._id, driver: userId, status: "scheduled", startedAt: { $ne: null } },
       { $set: { trackingActive: false } },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
     if (!updatedRide) {
       throw trackingError(409, "Ride status changed before sharing could stop");
@@ -191,7 +191,7 @@ export const createTrackingService = ({
     const completedRide = await RideModel.findOneAndUpdate(
       { _id: ride._id, driver: userId, status: "scheduled", startedAt: { $ne: null } },
       { $set: { status: "completed", trackingActive: false } },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
     if (!completedRide) {
       throw trackingError(409, "Ride status changed before it could be completed");
@@ -252,7 +252,7 @@ export const createTrackingService = ({
           $setOnInsert: { ride: ride._id },
         },
         {
-          new: true,
+          returnDocument: "after",
           upsert: true,
           runValidators: true,
           setDefaultsOnInsert: true,

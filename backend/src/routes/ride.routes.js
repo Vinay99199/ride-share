@@ -6,6 +6,7 @@ import {
   getMyRides,
   getRideDetails,
   searchRides,
+  updateRide,
 } from "../controllers/ride.controller.js";
 import {
   completeRide,
@@ -21,7 +22,7 @@ import requirePassenger from "../middleware/passenger.middleware.js";
 const router = express.Router();
 
 router.get("/search", protect, requirePassenger, searchRides);
-router.get("/", getAvailableRides);
+router.get("/", protect, getAvailableRides);
 router.post("/", protect, requireApprovedDriver, createRide);
 router.get("/my-rides", protect, requireApprovedDriver, getMyRides);
 router.post("/:rideId/start", protect, requireApprovedDriver, startRide);
@@ -39,7 +40,8 @@ router.post(
 );
 router.post("/:rideId/complete", protect, requireApprovedDriver, completeRide);
 router.get("/:rideId/tracking", protect, getRideTracking);
-router.get("/:rideId", getRideDetails);
+router.patch("/:rideId", protect, requireApprovedDriver, updateRide);
+router.get("/:rideId", protect, getRideDetails);
 router.patch("/:rideId/cancel", protect, requireApprovedDriver, cancelRide);
 
 export default router;

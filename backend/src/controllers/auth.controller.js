@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
-import mongoose from "mongoose";
 import User from "../models/User.js";
 import Organization from "../models/Organization.js";
 import DriverApplication from "../models/DriverApplication.js";
@@ -8,12 +8,11 @@ import { sendOtpEmail } from "../utils/email.js";
 import generateToken from "../utils/generateToken.js";
 import { disconnectUserSockets } from "../realtime/tracking.socket.js";
 import notificationService from "../services/notification.service.js";
-import {
-  getOrganizationDomainVerificationStatus,
-  isOrganizationEmailDomainVerified,
-  isPersonalEmailDomain,
-  normalizeEmailDomain,
-} from "../utils/organizationDomain.js";
+import OrganizationAdmin from "../models/OrganizationAdmin.js";
+import sessionService, {
+  durationToMs,
+  setRefreshTokenCookie,
+} from "../services/session.service.js";
 
 const generateOtp = () => {
   return String(randomInt(100000, 1000000));
@@ -29,6 +28,28 @@ const allowedProfileFields = new Set([
   "homeAddress",
 ]);
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const createEmailOtpHash = (email, otp, secret = process.env.JWT_SECRET) =>
+  createHmac("sha256", secret || "avonex-development-otp-secret")
+    .update(`${email}:${otp}`)
+    .digest("hex");
+const issueRefreshCookie = async ({
+  res,
+  userId,
+  authVersion,
+  sessions,
+  setRefreshCookie,
+  now,
+}) => {
+  const maxAge = durationToMs(process.env.REFRESH_TOKEN_TTL || "30d");
+  const issuedAt = now();
+  const refreshSession = await sessions.issueRefreshToken({
+    userId,
+    authVersion,
+    expiresAt: new Date(issuedAt.getTime() + maxAge),
+  });
+  setRefreshCookie(res, refreshSession.token, maxAge);
+  return refreshSession;
+};
 
 const serializeUser = (user) => ({
   id: user._id,
@@ -41,6 +62,9 @@ const serializeUser = (user) => ({
   homeAddress: user.homeAddress || "",
   role: user.role,
   isEmailVerified: user.isEmailVerified,
+  organizationEmailVerified: user.organizationEmailVerified === true,
+  organizationMembershipStatus:
+    user.organizationMembershipStatus || "unlinked",
   verificationStatus: user.verificationStatus,
   rating: user.rating,
   ratingCount: user.ratingCount,
@@ -77,13 +101,12 @@ const isValidHomeLocation = (location) =>
 
 export const createRegisterUserController = ({
   UserModel = User,
-  OrganizationModel = Organization,
   DriverApplicationModel = DriverApplication,
   bcryptLibrary = bcrypt,
   emailSender = sendOtpEmail,
+  notifications = { notifyAfterCommit: async () => {} },
   otpGenerator = generateOtp,
   now = () => new Date(),
-  mongooseInstance = mongoose,
 } = {}) => async (req, res) => {
   try {
     const body = req.body;
@@ -93,7 +116,6 @@ export const createRegisterUserController = ({
       "email",
       "phone",
       "password",
-      "organization",
       "identityVerification",
       "licenseNumber",
       "vehicleNumber",
@@ -116,19 +138,19 @@ export const createRegisterUserController = ({
       });
     }
 
-    const legacyRegistration = body.role === undefined;
-    const role = legacyRegistration ? "passenger" : body.role;
-    if (!["passenger", "driver", "organization"].includes(role)) {
+    const role = body.role === undefined ? "passenger" : body.role;
+    if (!["passenger", "driver"].includes(role)) {
       return res.status(400).json({
         success: false,
-        message: "Public registration role must be passenger, driver, or organization",
+        code: "INVALID_REGISTRATION_ROLE",
+        message: "Public registration role must be passenger or driver",
       });
     }
 
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const email = normalizeEmail(body.email);
     const phone = typeof body.phone === "string" ? body.phone.trim() : "";
-    const { password, organization } = body;
+    const { password } = body;
     if (!name || name.length > 120 || !email || email.length > 254 ||
       !emailPattern.test(email) || phone.length < 3 || phone.length > 30 ||
       !/^[+0-9().\-\s]+$/.test(phone) ||
@@ -137,58 +159,6 @@ export const createRegisterUserController = ({
         success: false,
         message: "Enter valid name, email, phone, and password values",
       });
-    }
-
-    let identityVerification;
-    if (role === "passenger" || role === "driver") {
-      if (
-        typeof organization !== "string" ||
-        !mongooseInstance.isValidObjectId(organization)
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "A valid organization is required",
-        });
-      }
-      const details = body.identityVerification;
-      if (!legacyRegistration && (
-        !details ||
-        typeof details !== "object" ||
-        Array.isArray(details) ||
-        Object.keys(details).some(
-          (field) => !["legalName", "documentType", "documentLast4"].includes(field)
-        )
-      )) {
-        return res.status(400).json({
-          success: false,
-          message: "Identity verification details are required",
-        });
-      }
-      if (details) {
-        const legalName =
-          typeof details.legalName === "string" ? details.legalName.trim() : "";
-        const documentLast4 =
-          typeof details.documentLast4 === "string"
-            ? details.documentLast4.trim()
-            : "";
-        if (
-          legalName.length < 2 ||
-          legalName.length > 120 ||
-          !["passport", "national_id", "driver_license"].includes(details.documentType) ||
-          !/^[A-Za-z0-9]{4}$/.test(documentLast4)
-        ) {
-          return res.status(400).json({
-            success: false,
-            message: "Enter valid identity verification details",
-          });
-        }
-        identityVerification = {
-          legalName,
-          documentType: details.documentType,
-          documentLast4,
-          submittedAt: now(),
-        };
-      }
     }
 
     let driverDetails;
@@ -220,109 +190,24 @@ export const createRegisterUserController = ({
       });
     }
 
-    let organizationData;
-    if (role === "organization") {
-      const organizationName =
-        typeof body.organizationName === "string" ? body.organizationName.trim() : "";
-      const address = typeof body.address === "string" ? body.address.trim() : "";
-      const registrationNumber =
-        typeof body.registrationNumber === "string"
-          ? body.registrationNumber.trim()
-          : "";
-      const website = typeof body.website === "string" ? body.website.trim() : "";
+    let identityVerification;
+    if (body.identityVerification && typeof body.identityVerification === "object") {
+      const details = body.identityVerification;
+      const legalName = typeof details.legalName === "string" ? details.legalName.trim() : "";
+      const documentLast4 = typeof details.documentLast4 === "string" ? details.documentLast4.trim() : "";
       if (
-        organizationName.length < 2 ||
-        organizationName.length > 120 ||
-        ![
-          "college",
-          "university",
-          "institute",
-          "company",
-          "institution",
-          "other",
-        ].includes(body.organizationType) ||
-        address.length < 5 ||
-        address.length > 500 ||
-        registrationNumber.length < 2 ||
-        registrationNumber.length > 120 ||
-        website.length > 2048
+        legalName.length >= 2 &&
+        legalName.length <= 120 &&
+        ["passport", "national_id", "driver_license"].includes(details.documentType) &&
+        /^[A-Za-z0-9]{4}$/.test(documentLast4)
       ) {
-        return res.status(400).json({
-          success: false,
-          message: "Valid organization name, type, address, and verification details are required",
-        });
+        identityVerification = {
+          legalName,
+          documentType: details.documentType,
+          documentLast4,
+          submittedAt: now(),
+        };
       }
-      if (
-        website &&
-        !/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(website)
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Website must be a valid HTTP or HTTPS URL",
-        });
-      }
-      organizationData = {
-        name: organizationName,
-        type: body.organizationType,
-        allowedDomains: [],
-        verifiedDomains: [],
-        domainVerificationStatus: "pending",
-        approvalStatus: "pending",
-        officialEmail: email,
-        contactPerson: name,
-        contactPhone: phone,
-        address,
-        website: website || undefined,
-        registrationNumber,
-        isActive: true,
-      };
-    } else if (role === "passenger" || role === "driver") {
-      if (
-        typeof organization !== "string" ||
-        !mongooseInstance.isValidObjectId(organization)
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "A valid organization is required",
-        });
-      }
-      const emailDomain = normalizeEmailDomain(email.split("@")[1]);
-      const selectedOrganization = await OrganizationModel.findById(organization);
-      if (!selectedOrganization) {
-        return res.status(404).json({
-          success: false,
-          message: "Organization not found",
-        });
-      }
-      if (
-        selectedOrganization.isActive === false ||
-        (selectedOrganization.approvalStatus &&
-          selectedOrganization.approvalStatus !== "approved")
-      ) {
-        return res.status(403).json({
-          success: false,
-          message: "This organization is not accepting new registrations",
-        });
-      }
-      if (isPersonalEmailDomain(emailDomain)) {
-        return res.status(403).json({
-          success: false,
-          message:
-            "Personal email domains cannot be used for institutional registration",
-        });
-      }
-      if (!isOrganizationEmailDomainVerified(selectedOrganization, emailDomain)) {
-        return res.status(403).json({
-          success: false,
-          message:
-            getOrganizationDomainVerificationStatus(
-              selectedOrganization
-            ) === "pending"
-              ? "This organization's email domain is pending verification. Registration is unavailable until an administrator verifies its official domain."
-              : "This email domain has not been verified for the selected organization.",
-        });
-      }
-      organizationData = { _id: selectedOrganization._id || organization };
     }
 
     if (await UserModel.findOne({ email })) {
@@ -334,27 +219,27 @@ export const createRegisterUserController = ({
 
     const emailOtp = otpGenerator();
     const emailOtpExpiresAt = new Date(now().getTime() + 10 * 60 * 1000);
-    if (role === "organization") {
-      organizationData = await OrganizationModel.create(organizationData);
-    }
-
     let user;
+    let driverApplication;
     try {
       user = await UserModel.create({
       name,
       email,
       phone,
       password: await bcryptLibrary.hash(password, 10),
-      organization: organizationData._id,
       role,
+      organizationEmailVerified: false,
+      organizationMembershipStatus: "unlinked",
       ...(identityVerification
         ? { identityVerification, verificationStatus: "pending" }
         : {}),
-      emailOtp,
+      emailOtpHash: createEmailOtpHash(email, emailOtp),
+      emailOtpAttempts: 0,
+      emailOtpLockedUntil: undefined,
       emailOtpExpiresAt,
       });
       if (driverDetails) {
-        await DriverApplicationModel.create({
+        driverApplication = await DriverApplicationModel.create({
           user: user._id,
           ...driverDetails,
           status: "pending",
@@ -367,12 +252,27 @@ export const createRegisterUserController = ({
       if (user && UserModel.deleteOne) {
         await UserModel.deleteOne({ _id: user._id });
       }
-      if (role === "organization" && organizationData?._id && OrganizationModel.deleteOne) {
-        await OrganizationModel.deleteOne({ _id: organizationData._id });
-      }
       throw error;
     }
     await emailSender(email, emailOtp);
+    await notifications.notifyAfterCommit([
+      {
+        recipient: user._id,
+        type: "account_security",
+        title: "Welcome to AVONEX",
+        message: "Your account was created. Verify your email address to finish setup.",
+        eventKey: `account:${user._id}:registered`,
+      },
+      ...(driverApplication
+        ? [{
+            recipient: user._id,
+            type: "driver_application_submitted",
+            title: "Driver application submitted",
+            message: "Your driver application is pending review.",
+            eventKey: `driver-application:${driverApplication._id}:submitted`,
+          }]
+        : []),
+    ]);
 
     return res.status(201).json({
       success: true,
@@ -403,7 +303,9 @@ export const createRegisterUserController = ({
   }
 };
 
-export const registerUser = createRegisterUserController();
+export const registerUser = createRegisterUserController({
+  notifications: notificationService,
+});
 
 export const verifyEmailOtp = async (req, res) => {
   try {
@@ -416,9 +318,10 @@ export const verifyEmailOtp = async (req, res) => {
       });
     }
 
+    const normalizedEmail = email.toLowerCase().trim();
     const user = await User.findOne({
-      email: email.toLowerCase().trim(),
-    });
+      email: normalizedEmail,
+    }).select("+emailOtpHash +emailOtpAttempts +emailOtpLockedUntil");
 
     if (!user) {
       return res.status(404).json({
@@ -433,11 +336,40 @@ export const verifyEmailOtp = async (req, res) => {
         message: "Email is already verified",
       });
     }
-
     if (
-      !user.emailOtp || user.emailOtp !== String(otp) ||
-      !user.emailOtpExpiresAt || user.emailOtpExpiresAt.getTime() < Date.now()
+      user.emailOtpLockedUntil &&
+      user.emailOtpLockedUntil.getTime() > Date.now()
     ) {
+      return res.status(429).json({
+        success: false,
+        message: "Too many incorrect OTP attempts. Please try again later.",
+      });
+    }
+    if (!user.emailOtpExpiresAt || user.emailOtpExpiresAt.getTime() < Date.now()) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid or expired OTP",
+      });
+    }
+
+    const expectedHash = Buffer.from(
+      user.emailOtpHash || createEmailOtpHash(normalizedEmail, user.emailOtp || ""),
+      "hex"
+    );
+    const providedHash = Buffer.from(
+      createEmailOtpHash(normalizedEmail, String(otp)),
+      "hex"
+    );
+    const otpMatches =
+      expectedHash.length === providedHash.length &&
+      timingSafeEqual(expectedHash, providedHash);
+    if (!otpMatches) {
+      const attempts = (user.emailOtpAttempts || 0) + 1;
+      user.emailOtpAttempts = attempts;
+      if (attempts >= 5) {
+        user.emailOtpLockedUntil = new Date(Date.now() + 15 * 60 * 1000);
+      }
+      await user.save();
       return res.status(400).json({
         success: false,
         message: "Invalid or expired OTP",
@@ -446,9 +378,20 @@ export const verifyEmailOtp = async (req, res) => {
 
     user.isEmailVerified = true;
     user.emailOtp = undefined;
+    user.emailOtpHash = undefined;
     user.emailOtpExpiresAt = undefined;
+    user.emailOtpAttempts = 0;
+    user.emailOtpLockedUntil = undefined;
 
     await user.save();
+
+    await notificationService.notifyAfterCommit([{
+      recipient: user._id,
+      type: "account_security",
+      title: "Email address verified",
+      message: "Your AVONEX account email address is now verified.",
+      eventKey: `account:${user._id}:email-verified`,
+    }]);
 
     return res.status(200).json({
       success: true,
@@ -479,9 +422,10 @@ export const resendEmailOtp = async (req, res) => {
       });
     }
 
+    const normalizedEmail = email.toLowerCase().trim();
     const user = await User.findOne({
-      email: email.toLowerCase().trim(),
-    });
+      email: normalizedEmail,
+    }).select("+emailOtpHash +emailOtpAttempts +emailOtpLockedUntil");
 
     if (!user) {
       return res.status(404).json({
@@ -500,8 +444,11 @@ export const resendEmailOtp = async (req, res) => {
     const emailOtp = generateOtp();
     const emailOtpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
-    user.emailOtp = emailOtp;
+    user.emailOtpHash = createEmailOtpHash(normalizedEmail, emailOtp);
+    user.emailOtp = undefined;
     user.emailOtpExpiresAt = emailOtpExpiresAt;
+    user.emailOtpAttempts = 0;
+    user.emailOtpLockedUntil = undefined;
 
     await user.save();
     await sendOtpEmail(user.email, emailOtp);
@@ -527,6 +474,23 @@ export const createLoginUserController = ({
   UserModel = User,
   bcryptLibrary = bcrypt,
   tokenGenerator = generateToken,
+  sessions = sessionService,
+  setRefreshCookie = setRefreshTokenCookie,
+  now = () => new Date(),
+  requiredRole = null,
+  excludedRoles = [],
+  mfaChallengePurpose = "platform-owner-mfa",
+  notifications = { notifyAfterCommit: async () => {} },
+  mfaChallengeGenerator = (user) =>
+    jwt.sign(
+      {
+        sub: user._id.toString(),
+        authVersion: user.authVersion ?? 0,
+        purpose: mfaChallengePurpose,
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: "5m" }
+    ),
 } = {}) => async (req, res) => {
   try {
     const body = req.body;
@@ -566,7 +530,11 @@ export const createLoginUserController = ({
     }
 
     const isPasswordValid = await bcryptLibrary.compare(password, user.password);
-    if (!isPasswordValid) {
+    if (
+      !isPasswordValid ||
+      (requiredRole && user.role !== requiredRole) ||
+      excludedRoles.includes(user.role)
+    ) {
       return res.status(401).json({
         success: false,
         message: "Invalid email or password",
@@ -580,6 +548,59 @@ export const createLoginUserController = ({
       });
     }
 
+    if (["organizationAdmin", "organizationSubAdmin"].includes(user.role)) {
+      if (!user.organization) {
+        return res.status(403).json({
+          success: false,
+          message: "Organization account is not linked to an organization",
+        });
+      }
+      const organization = await Organization.findById(user.organization)
+        .select("isActive approvalStatus name")
+        .lean();
+      if (
+        !organization ||
+        organization.isActive === false ||
+        organization.approvalStatus !== "approved"
+      ) {
+        return res.status(403).json({
+          success: false,
+          code: "ORGANIZATION_SUSPENDED",
+          message: "Your organization is suspended or inactive",
+        });
+      }
+      let assignment = await OrganizationAdmin.findOne({
+        user: user._id,
+        organization: user.organization,
+        status: "active",
+      }).lean();
+      if (!assignment && user.role === "organizationAdmin") {
+        const legacyMain = await Organization.findOne({
+          _id: user.organization,
+          adminId: user._id,
+          $or: [
+            { approvalStatus: "approved" },
+            { approvalStatus: { $exists: false } },
+          ],
+          isActive: { $ne: false },
+        }).lean();
+        if (legacyMain) {
+          assignment = await OrganizationAdmin.findOneAndUpdate(
+            { user: user._id, organization: user.organization },
+            { $set: { type: "main", status: "active", permissions: [], assignedBy: user._id } },
+            { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
+          ).lean();
+        }
+      }
+      if (!assignment) {
+        return res.status(403).json({
+          success: false,
+          code: "ORGANIZATION_ADMIN_REVOKED",
+          message: "Organization administrator access is inactive or revoked",
+        });
+      }
+    }
+
     if (!user.isEmailVerified) {
       return res.status(403).json({
         success: false,
@@ -587,7 +608,30 @@ export const createLoginUserController = ({
       });
     }
 
+    if (requiredRole && user.mfaEnabled === true) {
+      return res.status(202).json({
+        success: true,
+        requiresTwoFactor: true,
+        challengeToken: mfaChallengeGenerator(user),
+      });
+    }
+
     const token = tokenGenerator(user._id.toString(), user.authVersion ?? 0);
+    const refreshSession = await issueRefreshCookie({
+      res,
+      userId: user._id,
+      authVersion: user.authVersion ?? 0,
+      sessions,
+      setRefreshCookie,
+      now,
+    });
+    await notifications.notifyAfterCommit([{
+      recipient: user._id,
+      type: "account_security",
+      title: "New login session",
+      message: "A new sign-in to your AVONEX account was completed.",
+      eventKey: `account-security:${user._id}:session:${refreshSession._id || now().getTime()}`,
+    }]);
     return res.status(200).json({
       success: true,
       message: "Login successful",
@@ -596,9 +640,14 @@ export const createLoginUserController = ({
         id: user._id,
         name: user.name,
         email: user.email,
+        phone: user.phone,
         role: user.role,
+        mfaEnabled: user.mfaEnabled === true,
         isEmailVerified: user.isEmailVerified,
         verificationStatus: user.verificationStatus,
+        organization: user.organization || null,
+        organizationEmailVerified: user.organizationEmailVerified === true,
+        organizationMembershipStatus: user.organizationMembershipStatus || "unlinked",
       },
     });
   } catch (error) {
@@ -613,7 +662,14 @@ export const createLoginUserController = ({
   }
 };
 
-export const loginUser = createLoginUserController();
+export const loginUser = createLoginUserController({
+  excludedRoles: ["superAdmin", "platformIdentityReviewer", "organizationAdmin"],
+  notifications: notificationService,
+});
+export const platformOwnerLogin = createLoginUserController({
+  requiredRole: "superAdmin",
+  notifications: notificationService,
+});
 
 export const updateProfile = async (req, res, { UserModel = User } = {}) => {
   try {
@@ -685,7 +741,7 @@ export const updateProfile = async (req, res, { UserModel = User } = {}) => {
     const user = await UserModel.findByIdAndUpdate(
       req.user._id,
       { $set: updates },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     ).select("-password -emailOtp -emailOtpExpiresAt");
     if (!user) {
       return res.status(404).json({ success: false, message: "User not found" });
@@ -714,10 +770,14 @@ export const changePassword = async (
   res,
   {
     UserModel = User,
+    OrganizationModel = Organization,
     bcryptLibrary = bcrypt,
     tokenGenerator = generateToken,
     notifications = notificationService,
     disconnectSockets = disconnectUserSockets,
+    sessions = sessionService,
+    setRefreshCookie = setRefreshTokenCookie,
+    now = () => new Date(),
   } = {}
 ) => {
   try {
@@ -766,6 +826,25 @@ export const changePassword = async (
       });
     }
 
+    let organizationPasswordHash;
+    if (
+      user.role === "organizationAdmin" &&
+      user.organization
+    ) {
+      const organization = await OrganizationModel.findById(user.organization)
+        .select("+organizationPasswordHash");
+      organizationPasswordHash = organization?.organizationPasswordHash;
+      if (
+        organizationPasswordHash &&
+        await bcryptLibrary.compare(body.newPassword, organizationPasswordHash)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "New password must differ from the current organization password",
+        });
+      }
+    }
+
     const previousVersion = user.authVersion ?? 0;
     const newVersion = previousVersion + 1;
     const updatedUser = await UserModel.findOneAndUpdate(
@@ -785,7 +864,7 @@ export const changePassword = async (
           pendingEmailOtpExpiresAt: 1,
         },
       },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
     if (!updatedUser) {
       return res.status(409).json({
@@ -794,7 +873,28 @@ export const changePassword = async (
       });
     }
 
+    if (
+      user.role === "organizationAdmin" &&
+      user.organization
+    ) {
+      await OrganizationModel.findByIdAndUpdate(user.organization, {
+        $set: {
+          organizationPasswordHash: await bcryptLibrary.hash(body.newPassword, 12),
+          requirePasswordChange: false,
+        },
+      });
+    }
+
     const token = tokenGenerator(user._id.toString(), newVersion);
+    await sessions.revokeAllRefreshTokens(user._id);
+    await issueRefreshCookie({
+      res,
+      userId: user._id,
+      authVersion: newVersion,
+      sessions,
+      setRefreshCookie,
+      now,
+    });
     await notifications.notifyAfterCommit([
       {
         recipient: user._id,
@@ -826,7 +926,6 @@ export const requestEmailChange = async (
   res,
   {
     UserModel = User,
-    OrganizationModel = Organization,
     emailSender = sendOtpEmail,
     secret = process.env.JWT_SECRET,
   } = {}
@@ -860,39 +959,6 @@ export const requestEmailChange = async (
       });
     }
 
-    const organization = await OrganizationModel.findById(req.user.organization)
-      .select(
-        "name allowedDomains verifiedDomains isActive domainVerificationStatus"
-      )
-      .lean();
-    if (!organization) {
-      return res.status(409).json({
-        success: false,
-        message: "Your organization could not be verified",
-      });
-    }
-    if (organization.isActive === false) {
-      return res.status(403).json({
-        success: false,
-        message: "Your organization is not accepting account changes",
-      });
-    }
-
-    const domain = normalizeEmailDomain(email.split("@")[1]);
-    if (isPersonalEmailDomain(domain)) {
-      return res.status(403).json({
-        success: false,
-        message:
-          "Personal email domains cannot be used for institutional account changes",
-      });
-    }
-    if (!isOrganizationEmailDomainVerified(organization, domain)) {
-      return res.status(403).json({
-        success: false,
-        message:
-          "Your email domain is not verified for this organization",
-      });
-    }
     if (await UserModel.exists({ email })) {
       return res.status(409).json({
         success: false,
@@ -973,6 +1039,9 @@ export const confirmEmailChange = async (
     notifications = notificationService,
     disconnectSockets = disconnectUserSockets,
     secret = process.env.JWT_SECRET,
+    sessions = sessionService,
+    setRefreshCookie = setRefreshTokenCookie,
+    now = () => new Date(),
   } = {}
 ) => {
   try {
@@ -1050,7 +1119,7 @@ export const confirmEmailChange = async (
           emailOtpExpiresAt: 1,
         },
       },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
     if (!updatedUser) {
       return res.status(409).json({
@@ -1060,6 +1129,15 @@ export const confirmEmailChange = async (
     }
 
     const token = tokenGenerator(user._id.toString(), newVersion);
+    await sessions.revokeAllRefreshTokens(user._id);
+    await issueRefreshCookie({
+      res,
+      userId: user._id,
+      authVersion: newVersion,
+      sessions,
+      setRefreshCookie,
+      now,
+    });
     await notifications.notifyAfterCommit([
       {
         recipient: user._id,
