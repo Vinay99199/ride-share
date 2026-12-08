@@ -1,4 +1,4 @@
-git diff --statimport assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import test from "node:test";
 import { createLoginUserController } from "../src/controllers/auth.controller.js";
 import { bootstrapPlatformOwner } from "../scripts/bootstrapPlatformOwner.js";
