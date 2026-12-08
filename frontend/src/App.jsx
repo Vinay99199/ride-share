@@ -4,19 +4,24 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import { SocketProvider } from "./context/SocketContext";
 import { Layout } from "./components/Layout";
 import {
-  AdminRoute,
   DriverAccountRoute,
   DriverRoute,
   OrganizationRoute,
   PassengerRoute,
+  PlatformOwnerRoute,
   ProtectedRoute,
   RideTrackingRoute,
 } from "./components/ProtectedRoute";
 import { Button, Notice, Spinner } from "./components/UI";
 
 const LoginPage = lazy(() => import("./pages/AuthPages").then((module) => ({ default: module.LoginPage })));
+const LandingPage = lazy(() => import("./pages/LandingPage"));
+const PublicSiteLayout = lazy(() => import("./components/PublicSiteLayout"));
+const PlatformControlPage = lazy(() => import("./pages/AuthPages").then((module) => ({ default: module.PlatformControlPage })));
 const RegisterPage = lazy(() => import("./pages/AuthPages").then((module) => ({ default: module.RegisterPage })));
 const VerifyEmailPage = lazy(() => import("./pages/AuthPages").then((module) => ({ default: module.VerifyEmailPage })));
+const OrganizationLoginPage = lazy(() => import("./pages/AuthPages").then((module) => ({ default: module.OrganizationLoginPage })));
+const SubAdminInvitationPage = lazy(() => import("./pages/AuthPages").then((module) => ({ default: module.SubAdminInvitationPage })));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const DriverDashboardPage = lazy(() => import("./pages/DriverDashboardPage"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
@@ -32,6 +37,7 @@ const HelpPage = lazy(() => import("./pages/InformationPages").then((module) => 
 const RideSearchPage = lazy(() => import("./pages/RidePages").then((module) => ({ default: module.RideSearchPage })));
 const RideDetailsPage = lazy(() => import("./pages/RidePages").then((module) => ({ default: module.RideDetailsPage })));
 const CreateRidePage = lazy(() => import("./pages/RidePages").then((module) => ({ default: module.CreateRidePage })));
+const EditRidePage = lazy(() => import("./pages/RidePages").then((module) => ({ default: module.EditRidePage })));
 const MyRidesPage = lazy(() => import("./pages/RidePages").then((module) => ({ default: module.MyRidesPage })));
 const BookingsPage = lazy(() => import("./pages/BookingsPage"));
 const SupportPage = lazy(() => import("./pages/SupportPage"));
@@ -45,6 +51,11 @@ const DriverBookingsPage = lazy(() => import("./pages/DriverBookingsPage"));
 const PassengerTrackingPage = lazy(() => import("./pages/PassengerTrackingPage"));
 const DriverReviewsPage = lazy(() => import("./pages/DriverReviewsPage"));
 const OrganizationDashboardPage = lazy(() => import("./pages/OrganizationDashboardPage"));
+const SubAdminManagementPage = lazy(() => import("./pages/SubAdminManagementPage"));
+const PlatformControlLayout = lazy(() => import("./components/PlatformControlLayout"));
+const PlatformOwnerIdentityPage = lazy(() => import("./pages/PlatformOwnerIdentityPage"));
+const PlatformOwnerOrganizationSetupPage = lazy(() => import("./pages/PlatformOwnerOrganizationSetupPage"));
+const OrganizationActivationPage = lazy(() => import("./pages/AuthPages").then((module) => ({ default: module.OrganizationActivationPage })));
 
 const HomeRedirect = () => {
   const { user, driverApplication, driverApplicationLoading } = useAuth();
@@ -54,24 +65,37 @@ const HomeRedirect = () => {
   ) {
     return <Spinner label="Checking your driver access..." />;
   }
+  if (!user) return <LandingPage />;
   return (
     <Navigate
       to={
-        ["organizationAdmin", "superAdmin"].includes(user?.role)
-          ? "/admin/analytics"
-          : user?.role === "organization"
-            ? "/organization/dashboard"
-            : user?.role === "driver"
-              ? driverApplication?.status === "approved"
-                ? "/driver/dashboard"
-                : "/driver-application"
-              : user?.role === "user" && driverApplication?.status === "approved"
-                ? "/driver/dashboard"
-                : "/app"
+        user?.role === "superAdmin"
+          ? "/platform-control"
+          : ["organizationAdmin", "organizationSubAdmin"].includes(user?.role)
+            ? "/organization/sub-admins"
+            : user?.role === "organization"
+              ? "/organization/dashboard"
+              : user?.role === "driver"
+                ? driverApplication?.status === "approved"
+                  ? "/driver/dashboard"
+                  : "/driver-application"
+                : user?.role === "user" && driverApplication?.status === "approved"
+                  ? "/driver/dashboard"
+                  : "/app"
       }
       replace
     />
   );
+};
+
+const LegacyAdminRedirect = () => {
+  const { user } = useAuth();
+  const destination = user?.role === "superAdmin"
+    ? "/platform-control/analytics"
+    : ["organizationAdmin", "organizationSubAdmin"].includes(user?.role)
+      ? "/organization/dashboard/overview"
+      : "/platform-control/login";
+  return <Navigate to={destination} replace />;
 };
 
 const AppRoutes = () => {
@@ -97,25 +121,52 @@ const AppRoutes = () => {
   return (
     <Suspense fallback={<Spinner label="Loading AVONEX..." />}>
       <Routes>
+      <Route path="/" element={<HomeRedirect />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/platform-control/login" element={<PlatformControlPage />} />
+      <Route path="/organization-access" element={<OrganizationLoginPage />} />
+      <Route path="/organization-legacy-access" element={<Navigate to="/organization-access" replace />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
+      <Route path="/organization/activate" element={<OrganizationActivationPage />} />
+      <Route path="/organization/login" element={<Navigate to="/organization-access" replace />} />
+      <Route path="/organization/sub-admin/invitations" element={<SubAdminInvitationPage />} />
+      <Route element={<PublicSiteLayout />}>
+        <Route path="/about" element={<AboutPage />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route path="/contact" element={<ContactPage />} />
+        <Route path="/help" element={<HelpPage />} />
+      </Route>
+      <Route element={<PlatformOwnerRoute />}>
+        <Route element={<PlatformControlLayout />}>
+          <Route path="/platform-control" element={<Navigate to="/platform-control/analytics" replace />} />
+          <Route path="/platform-control/review-center" element={<AdminPage />} />
+          <Route path="/platform-control/identity" element={<PlatformOwnerIdentityPage />} />
+          <Route path="/platform-control/organization-setup" element={<PlatformOwnerOrganizationSetupPage />} />
+          <Route path="/platform-control/profile" element={<ProfilePage />} />
+          <Route path="/platform-control/settings" element={<SettingsPage />} />
+          <Route path="/platform-control/:section" element={<AdminDataPage />} />
+        </Route>
+      </Route>
+      <Route path="/admin" element={<LegacyAdminRedirect />} />
+      <Route path="/admin/:section" element={<LegacyAdminRedirect />} />
       <Route element={<ProtectedRoute />}>
         <Route element={<Layout />}>
-          <Route index element={<HomeRedirect />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/password" element={<ChangePasswordPage />} />
           <Route path="/settings/language" element={<LanguagePage />} />
           <Route path="/referrals" element={<ReferralPage />} />
-          <Route path="/about" element={<AboutPage />} />
-          <Route path="/privacy" element={<PrivacyPolicyPage />} />
-          <Route path="/contact" element={<ContactPage />} />
           <Route path="/delete-account" element={<DeleteAccountPage />} />
-          <Route path="/help" element={<HelpPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route element={<OrganizationRoute />}>
             <Route path="/organization/dashboard" element={<OrganizationDashboardPage />} />
+            <Route
+              path="/organization/dashboard/identity"
+              element={<Navigate to="/organization/dashboard/overview" replace />}
+            />
+            <Route path="/organization/dashboard/:section" element={<OrganizationDashboardPage />} />
+            <Route path="/organization/sub-admins" element={<SubAdminManagementPage />} />
           </Route>
           <Route element={<DriverAccountRoute />}>
             <Route path="/driver-application" element={<DriverApplicationPage />} />
@@ -135,15 +186,12 @@ const AppRoutes = () => {
           <Route element={<DriverRoute />}>
             <Route path="/driver/dashboard" element={<DriverDashboardPage />} />
             <Route path="/rides/create" element={<CreateRidePage />} />
+            <Route path="/rides/:rideId/edit" element={<EditRidePage />} />
             <Route path="/my-rides" element={<MyRidesPage />} />
             <Route path="/completed-rides" element={<MyRidesPage />} />
             <Route path="/driver/live-tracking" element={<MyRidesPage />} />
             <Route path="/driver/bookings" element={<DriverBookingsPage />} />
             <Route path="/ratings" element={<RatingsPage />} />
-          </Route>
-          <Route element={<AdminRoute />}>
-            <Route path="/admin" element={<AdminPage />} />
-            <Route path="/admin/:section" element={<AdminDataPage />} />
           </Route>
         </Route>
       </Route>

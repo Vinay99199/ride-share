@@ -1,11 +1,6 @@
 import mongoose from "mongoose";
 import User from "../models/User.js";
-import Organization from "../models/Organization.js";
 import AdminAuditLog from "../models/AdminAuditLog.js";
-import {
-  canManageOrganization,
-  getAdminOrganizationIds,
-} from "../services/adminAuthorization.service.js";
 import { runAuditedAdminAction } from "../services/adminAudit.service.js";
 import notificationService from "../services/notification.service.js";
 
@@ -27,9 +22,9 @@ const sendError = (res, status, message) =>
 export const createIdentityVerificationController = ({
   mongoose: mongooseInstance = mongoose,
   UserModel = User,
-  OrganizationModel = Organization,
   AuditLogModel = AdminAuditLog,
-  notifications = notificationService,
+  notifications = { notifyAfterCommit: async () => {} },
+  platformOwnerRecipients = async () => [],
   isValidObjectId = mongoose.isValidObjectId,
   logger = console,
 } = {}) => ({
@@ -41,9 +36,9 @@ export const createIdentityVerificationController = ({
       if (!user) return sendError(res, 404, "User not found");
 
       const verification = user.identityVerification || {};
-      const hasSubmission = Boolean(verification.submittedAt);
-      const status =
-        hasSubmission || user.verificationStatus !== "pending"
+      const status = verification.submittedAt
+        ? user.verificationStatus || "pending"
+        : ["verified", "rejected"].includes(user.verificationStatus)
           ? user.verificationStatus
           : "not_submitted";
 
@@ -128,6 +123,9 @@ export const createIdentityVerificationController = ({
           existingUser.identityVerification?.submittedAt ?? { $exists: false };
       }
 
+      const platformOwners = (await platformOwnerRecipients(req.user._id)).filter(
+        (owner) => String(owner._id) !== String(req.user._id)
+      );
       const submittedAt = new Date();
       const updatedUser = await UserModel.findOneAndUpdate(
         filter,
@@ -143,12 +141,29 @@ export const createIdentityVerificationController = ({
             "identityVerification.reviewedBy": null,
           },
         },
-        { new: true, runValidators: true }
+        { returnDocument: "after", runValidators: true }
       ).select("+identityVerification");
 
       if (!updatedUser) {
         return sendError(res, 409, "Verification status changed; refresh and try again");
       }
+
+      await notifications.notifyAfterCommit([
+        {
+          recipient: updatedUser._id,
+          type: "identity_verification_submitted",
+          title: "Identity verification submitted",
+          message: "Your identity verification is pending Platform Owner review.",
+          eventKey: `identity-verification:${updatedUser._id}:${submittedAt.toISOString()}:submitted`,
+        },
+        ...platformOwners.map((owner) => ({
+          recipient: owner._id,
+          type: "identity_verification_submitted",
+          title: "Identity application awaiting review",
+          message: "A new identity verification application is ready for Platform Owner review.",
+          eventKey: `identity-review-needed:${updatedUser._id}:${submittedAt.toISOString()}:${owner._id}`,
+        })),
+      ]);
 
       return res.status(201).json({
         success: true,
@@ -169,25 +184,14 @@ export const createIdentityVerificationController = ({
 
   listPendingVerifications: async (req, res) => {
     try {
-      const organizationIds = await getAdminOrganizationIds(
-        req.user,
-        OrganizationModel
-      );
-      if (organizationIds && organizationIds.length === 0) {
-        return sendError(
-          res,
-          403,
-          "No organization is assigned to this administrator"
-        );
+      if (req.user?.role !== "superAdmin") {
+        return sendError(res, 403, "Platform Owner access required");
       }
 
       const filter = {
         verificationStatus: "pending",
         "identityVerification.submittedAt": { $exists: true },
       };
-      if (organizationIds) {
-        filter.organization = { $in: organizationIds };
-      }
 
       const users = await UserModel.find(filter)
         .select("name email organization verificationStatus +identityVerification")
@@ -220,6 +224,10 @@ export const createIdentityVerificationController = ({
 
   reviewVerification: async (req, res) => {
     try {
+      if (req.user?.role !== "superAdmin") {
+        return sendError(res, 403, "Platform Owner access required");
+      }
+
       const { verificationId } = req.params;
       if (!isValidObjectId(verificationId)) {
         return sendError(res, 400, "Invalid verification ID");
@@ -261,7 +269,7 @@ export const createIdentityVerificationController = ({
       }
 
       const applicant = await UserModel.findById(verificationId)
-        .select("organization verificationStatus +identityVerification")
+        .select("verificationStatus +identityVerification")
         .lean();
       if (
         !applicant ||
@@ -274,21 +282,11 @@ export const createIdentityVerificationController = ({
         return sendError(res, 403, "Administrators cannot review their own verification");
       }
 
-      const canManage = await canManageOrganization(
-        req.user,
-        applicant.organization,
-        OrganizationModel
-      );
-      if (!canManage) {
-        return sendError(res, 403, "This user is outside your organization");
-      }
-
       const reviewedAt = new Date();
       const updatedUser = await runAuditedAdminAction({
         mongoose: mongooseInstance,
         AuditLogModel,
         admin: req.user,
-        organization: applicant.organization,
         action: "identityVerification.review",
         entityType: "identityVerification",
         entityId: verificationId,
@@ -299,7 +297,6 @@ export const createIdentityVerificationController = ({
           UserModel.findOneAndUpdate(
             {
               _id: verificationId,
-              organization: applicant.organization,
               verificationStatus: "pending",
               "identityVerification.submittedAt":
                 applicant.identityVerification.submittedAt,
@@ -313,14 +310,16 @@ export const createIdentityVerificationController = ({
                 "identityVerification.reviewedBy": req.user._id,
               },
             },
-            { new: true, runValidators: true, session }
+            { returnDocument: "after", runValidators: true, session }
           ).select("verificationStatus"),
       });
 
       await notifications.notifyAfterCommit([
         {
           recipient: updatedUser._id,
-          type: `identity_verification_${body.status}`,
+          type: body.status === "verified"
+            ? "identity_verification_approved"
+            : "identity_verification_rejected",
           title:
             body.status === "verified"
               ? "Identity verification approved"
@@ -350,7 +349,18 @@ export const createIdentityVerificationController = ({
   },
 });
 
-const controller = createIdentityVerificationController();
+const controller = createIdentityVerificationController({
+  notifications: notificationService,
+  platformOwnerRecipients: async (applicantId) =>
+    User.find({
+      role: "superAdmin",
+      isActive: { $ne: false },
+      isEmailVerified: true,
+      _id: { $ne: applicantId },
+    })
+      .select("_id")
+      .lean(),
+});
 
 export const getMyVerification = controller.getMyVerification;
 export const submitVerification = controller.submitVerification;

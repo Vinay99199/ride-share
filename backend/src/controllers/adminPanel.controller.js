@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import mongoose from "mongoose";
 import User from "../models/User.js";
 import Organization from "../models/Organization.js";
@@ -14,6 +15,10 @@ import {
   isPersonalEmailDomain,
   normalizeEmailDomain,
 } from "../utils/organizationDomain.js";
+import { disconnectUserSockets } from "../realtime/tracking.socket.js";
+import OrganizationMembership from "../models/OrganizationMembership.js";
+import OrganizationAdmin from "../models/OrganizationAdmin.js";
+import notificationService from "../services/notification.service.js";
 
 const userFields =
   "name email phone role organization isEmailVerified verificationStatus rating ratingCount isActive createdAt updatedAt";
@@ -27,6 +32,7 @@ const allowedRoles = new Set([
 ]);
 const applicationStatuses = new Set(["pending", "approved", "rejected"]);
 const identityStatuses = new Set(["pending", "verified", "rejected"]);
+const userIdentityStatuses = new Set([...identityStatuses, "not_submitted"]);
 const rideStatuses = new Set(["scheduled", "completed", "cancelled"]);
 const bookingStatuses = new Set([
   "pending",
@@ -53,7 +59,6 @@ const allowedOrganizationFields = new Set([
   "state",
   "country",
   "address",
-  "adminId",
   "isActive",
   "approvalStatus",
   "approvalReason",
@@ -88,6 +93,9 @@ const parseDateRange = (query) => {
     if (query[key] === undefined) continue;
     const date = new Date(query[key]);
     if (Number.isNaN(date.getTime())) return null;
+    if (key === "to" && /^\d{4}-\d{2}-\d{2}$/.test(query[key])) {
+      date.setUTCHours(23, 59, 59, 999);
+    }
     range[operator] = date;
   }
   if (
@@ -128,6 +136,16 @@ const safeOrganization = (organization) => ({
   updatedAt: organization.updatedAt,
 });
 
+const getUserIdentityStatus = (user) => {
+  if (user.identityVerification?.submittedAt) {
+    return user.verificationStatus || "pending";
+  }
+  if (user.verificationStatus === "pending" || !user.verificationStatus) {
+    return "not_submitted";
+  }
+  return user.verificationStatus;
+};
+
 export const createAdminPanelController = ({
   mongoose: mongooseInstance = mongoose,
   UserModel = User,
@@ -138,6 +156,9 @@ export const createAdminPanelController = ({
   RatingModel = Rating,
   ReportModel = Report,
   AuditLogModel = AdminAuditLog,
+  MembershipModel = OrganizationMembership,
+  OrganizationAdminModel = OrganizationAdmin,
+  notifications = notificationService,
   logger = console,
 } = {}) => {
   const getScope = async (req, res) => {
@@ -281,6 +302,9 @@ export const createAdminPanelController = ({
       if (organizationIds === null && req.user.role !== "superAdmin") return;
 
       const filter = {};
+      const addAndClause = (clause) => {
+        filter.$and = [...(filter.$and || []), clause];
+      };
       if (organizationIds) filter.organization = { $in: organizationIds };
       if (req.query.organizationId !== undefined) {
         if (!mongooseInstance.isValidObjectId(req.query.organizationId)) {
@@ -304,17 +328,38 @@ export const createAdminPanelController = ({
         filter.role = req.query.role;
       }
       if (req.query.verificationStatus !== undefined) {
-        if (!identityStatuses.has(req.query.verificationStatus)) {
+        if (!userIdentityStatuses.has(req.query.verificationStatus)) {
           return respondError(res, 400, "Invalid verification status filter");
         }
-        filter.verificationStatus = req.query.verificationStatus;
+        if (req.query.verificationStatus === "pending") {
+          filter.verificationStatus = "pending";
+          filter["identityVerification.submittedAt"] = { $exists: true };
+        } else if (req.query.verificationStatus === "not_submitted") {
+          addAndClause({
+            $or: [
+              { verificationStatus: "not_submitted" },
+              {
+                verificationStatus: "pending",
+                "identityVerification.submittedAt": { $exists: false },
+              },
+              {
+                verificationStatus: { $exists: false },
+                "identityVerification.submittedAt": { $exists: false },
+              },
+            ],
+          });
+        } else {
+          filter.verificationStatus = req.query.verificationStatus;
+        }
       }
       if (req.query.isActive !== undefined) {
         if (!["true", "false"].includes(req.query.isActive)) {
           return respondError(res, 400, "isActive must be true or false");
         }
         if (req.query.isActive === "true") {
-          filter.$and = [{ $or: [{ isActive: true }, { isActive: { $exists: false } }] }];
+          addAndClause({
+            $or: [{ isActive: true }, { isActive: { $exists: false } }],
+          });
         } else {
           filter.isActive = false;
         }
@@ -326,10 +371,23 @@ export const createAdminPanelController = ({
         const search = new RegExp(escapeRegex(req.query.search.trim()), "i");
         filter.$or = [{ name: search }, { email: search }, { phone: search }];
       }
+      if (req.query.membershipStatus !== undefined) {
+        if (!["pending", "active", "rejected", "suspended", "unlinked"].includes(req.query.membershipStatus)) {
+          return respondError(res, 400, "Invalid membership status filter");
+        }
+        const memberships = await MembershipModel.find({
+          status: req.query.membershipStatus,
+          ...(req.query.organizationId ? { organization: req.query.organizationId } : {}),
+        }).select("user").lean();
+        const membershipUserIds = memberships.map((membership) => membership.user);
+        filter._id = filter._id
+          ? { $in: membershipUserIds.filter((id) => String(id) !== "") }
+          : { $in: membershipUserIds };
+      }
 
       const [users, total] = await Promise.all([
         UserModel.find(filter)
-          .select(userFields)
+          .select(`${userFields} +identityVerification.submittedAt`)
           .populate("organization", "name type isActive")
           .sort({ createdAt: -1 })
           .skip(pagination.skip)
@@ -337,6 +395,23 @@ export const createAdminPanelController = ({
           .lean(),
         UserModel.countDocuments(filter),
       ]);
+      const memberships = await MembershipModel.find({
+        user: { $in: users.map((item) => item._id) },
+      })
+        .select("user organization status emailVerified organizationEmail verificationSource createdAt updatedAt")
+        .populate("organization", "name shortName type")
+        .lean();
+      const membershipsByUser = new Map(
+        memberships.map((membership) => [String(membership.user), membership])
+      );
+      const userRows = users.map(({ identityVerification, ...item }) => ({
+        ...item,
+        verificationStatus: getUserIdentityStatus({
+          ...item,
+          identityVerification,
+        }),
+        membership: membershipsByUser.get(String(item._id)) || null,
+      }));
 
       return res.status(200).json({
         success: true,
@@ -344,7 +419,7 @@ export const createAdminPanelController = ({
         limit: pagination.limit,
         total,
         totalPages: Math.ceil(total / pagination.limit),
-        users,
+        users: userRows,
       });
     } catch (error) {
       logger.error("Admin list users error:", error.message);
@@ -361,7 +436,7 @@ export const createAdminPanelController = ({
       if (organizationIds === null && req.user.role !== "superAdmin") return;
 
       const user = await UserModel.findById(req.params.userId)
-        .select(userFields)
+        .select(`${userFields} +identityVerification.submittedAt`)
         .populate("organization", "name type isActive")
         .lean();
       if (!user) return respondError(res, 404, "User not found");
@@ -372,7 +447,17 @@ export const createAdminPanelController = ({
       ) {
         return respondError(res, 403, "User is outside your organization scope");
       }
-      return res.status(200).json({ success: true, user });
+      const { identityVerification, ...userFieldsWithoutIdentity } = user;
+      return res.status(200).json({
+        success: true,
+        user: {
+          ...userFieldsWithoutIdentity,
+          verificationStatus: getUserIdentityStatus({
+            ...userFieldsWithoutIdentity,
+            identityVerification,
+          }),
+        },
+      });
     } catch (error) {
       logger.error("Admin get user error:", error.message);
       return respondError(res, 500, "Unable to fetch user");
@@ -408,7 +493,7 @@ export const createAdminPanelController = ({
       const organizationIds = await getScope(req, res);
       if (organizationIds === null && req.user.role !== "superAdmin") return;
       const target = await UserModel.findById(targetId)
-        .select("organization role isActive")
+        .select("organization role isActive authVersion")
         .lean();
       if (!target) return respondError(res, 404, "User not found");
       if (!(await userIsInScope(target, organizationIds))) {
@@ -489,13 +574,22 @@ export const createAdminPanelController = ({
               organization: target.organization,
               ...activeFilter,
             },
-            { $set: { isActive: body.isActive } },
-            { new: true, runValidators: true, session }
+            {
+              $set: {
+                isActive: body.isActive,
+                authVersion: (target.authVersion ?? 0) + 1,
+              },
+            },
+            { returnDocument: "after", runValidators: true, session }
           )
             .select(userFields)
             .populate("organization", "name type isActive")
             .lean(),
       });
+
+      if (!body.isActive) {
+        await disconnectUserSockets(targetId);
+      }
 
       return res.status(200).json({
         success: true,
@@ -542,7 +636,7 @@ export const createAdminPanelController = ({
         return respondError(res, 403, "You cannot change your own role");
       }
       const target = await UserModel.findById(targetId)
-        .select("role organization")
+        .select("role organization authVersion")
         .lean();
       if (!target) return respondError(res, 404, "User not found");
       if (target.role === "organization" && body.role === "organizationAdmin") {
@@ -583,13 +677,19 @@ export const createAdminPanelController = ({
         operation: (session) =>
           UserModel.findOneAndUpdate(
             { _id: targetId, role: target.role },
-            { $set: { role: body.role } },
-            { new: true, runValidators: true, session }
+            {
+              $set: {
+                role: body.role,
+                authVersion: (target.authVersion ?? 0) + 1,
+              },
+            },
+            { returnDocument: "after", runValidators: true, session }
           )
             .select(userFields)
             .populate("organization", "name type isActive")
             .lean(),
       });
+      await disconnectUserSockets(targetId);
       return res.status(200).json({
         success: true,
         message: "Account role updated through the audited administrator workflow",
@@ -772,31 +872,7 @@ export const createAdminPanelController = ({
     ) {
       return { error: "A 5-500 character approvalReason is required to reject" };
     }
-    if (Object.hasOwn(body, "adminId")) {
-      if (body.adminId !== null && !mongooseInstance.isValidObjectId(body.adminId)) {
-        return { error: "adminId must be a valid user ID or null" };
-      }
-      value.adminIdInput = body.adminId;
-    }
     return { value };
-  };
-
-  const validateOrganizationAdmin = async (adminId) => {
-    if (!adminId) return { valid: true };
-    const organizationAdmin = await UserModel.findById(adminId)
-      .select("role isActive")
-      .lean();
-    if (
-      !organizationAdmin ||
-      organizationAdmin.role !== "organizationAdmin" ||
-      organizationAdmin.isActive === false
-    ) {
-      return {
-        valid: false,
-        message: "adminId must belong to an active organizationAdmin",
-      };
-    }
-    return { valid: true };
   };
 
   const createOrganization = async (req, res) => {
@@ -806,11 +882,6 @@ export const createAdminPanelController = ({
       }
       const { error, value } = await validateOrganizationBody(req.body);
       if (error) return respondError(res, 400, error);
-      const adminId = req.body.adminId || null;
-      const adminValidation = await validateOrganizationAdmin(adminId);
-      if (!adminValidation.valid) {
-        return respondError(res, 400, adminValidation.message);
-      }
       const organizationId = new mongooseInstance.Types.ObjectId();
       const created = await runAuditedAdminAction({
         mongoose: mongooseInstance,
@@ -823,9 +894,7 @@ export const createAdminPanelController = ({
         previousStatus: null,
         newStatus: value.isActive === false ? "inactive" : "active",
         reason: value.reason,
-        fieldsChanged: Object.keys(value).filter(
-          (field) => field !== "reason" && field !== "adminIdInput"
-        ),
+        fieldsChanged: Object.keys(value).filter((field) => field !== "reason"),
         operation: async (session) => {
           const [organization] = await OrganizationModel.create(
             [
@@ -836,11 +905,9 @@ export const createAdminPanelController = ({
                 domainVerificationStatus: "pending",
                 ...Object.fromEntries(
                   Object.entries(value).filter(
-                    ([field]) =>
-                      field !== "adminIdInput" && field !== "reason"
+                    ([field]) => field !== "reason"
                   )
                 ),
-                ...(adminId ? { adminId } : {}),
               },
             ],
             { session }
@@ -879,20 +946,10 @@ export const createAdminPanelController = ({
         req.params.organizationId
       ).lean();
       if (!organization) return respondError(res, 404, "Organization not found");
-      const nextAdminId = Object.hasOwn(req.body, "adminId")
-        ? req.body.adminId
-        : organization.adminId;
-      const adminValidation = await validateOrganizationAdmin(nextAdminId);
-      if (!adminValidation.valid) {
-        return respondError(res, 400, adminValidation.message);
-      }
       const updates = { ...value };
-      const requestedAdminId = updates.adminIdInput;
       const reason = updates.reason;
-      delete updates.adminIdInput;
       delete updates.reason;
       const fieldsChanged = Object.keys(updates);
-      if (Object.hasOwn(req.body, "adminId")) fieldsChanged.push("adminId");
 
       const updated = await runAuditedAdminAction({
         mongoose: mongooseInstance,
@@ -910,11 +967,6 @@ export const createAdminPanelController = ({
         reason,
         fieldsChanged,
         operation: async (session) => {
-          const update = { $set: { ...updates } };
-          if (Object.hasOwn(req.body, "adminId")) {
-            if (requestedAdminId === null) update.$unset = { adminId: 1 };
-            else update.$set.adminId = requestedAdminId;
-          }
           return OrganizationModel.findOneAndUpdate(
             {
               _id: organization._id,
@@ -922,8 +974,8 @@ export const createAdminPanelController = ({
                 ? { $or: [{ isActive: true }, { isActive: { $exists: false } }] }
                 : { isActive: organization.isActive }),
             },
-            update,
-            { new: true, runValidators: true, session }
+            { $set: updates },
+            { returnDocument: "after", runValidators: true, session }
           ).lean();
         },
       });
@@ -936,6 +988,215 @@ export const createAdminPanelController = ({
       if (error.statusCode) return respondError(res, error.statusCode, error.message);
       logger.error("SuperAdmin update organization error:", error.message);
       return respondError(res, 500, "Unable to update organization");
+    }
+  };
+
+  const transferOrganizationMainAdmin = async (req, res) => {
+    try {
+      if (req.user?.role !== "superAdmin") {
+        return respondError(res, 403, "SuperAdmin permission required");
+      }
+      const { organizationId } = req.params;
+      if (!mongooseInstance.isValidObjectId(organizationId)) {
+        return respondError(res, 400, "Invalid organization ID");
+      }
+      const body = req.body;
+      if (
+        !body ||
+        typeof body !== "object" ||
+        Array.isArray(body) ||
+        Object.keys(body).some((field) => !["adminId", "reason"].includes(field)) ||
+        !mongooseInstance.isValidObjectId(body.adminId)
+      ) {
+        return respondError(res, 400, "A valid main admin user ID is required");
+      }
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      if (reason.length < 5 || reason.length > 500) {
+        return respondError(res, 400, "reason must be between 5 and 500 characters");
+      }
+
+      const organization = await OrganizationModel.findById(organizationId)
+        .select("adminId")
+        .lean();
+      if (!organization) return respondError(res, 404, "Organization not found");
+      if (String(organization.adminId || "") === String(body.adminId)) {
+        return respondError(res, 409, "That user is already the main admin");
+      }
+      const candidate = await UserModel.findById(body.adminId)
+        .select("role organization isActive")
+        .lean();
+      if (
+        !candidate ||
+        candidate.isActive === false ||
+        !["user", "passenger", "driver", "organizationAdmin", "organizationSubAdmin"].includes(candidate.role) ||
+        (candidate.organization &&
+          String(candidate.organization) !== String(organizationId))
+      ) {
+        return respondError(res, 409, "The selected account cannot administer this organization");
+      }
+      const membership = await MembershipModel.findOne({
+        user: body.adminId,
+        organization: organizationId,
+        status: "active",
+      }).lean();
+      if (!membership) {
+        return respondError(res, 409, "The selected account must have an active organization membership");
+      }
+
+      const previousAdminId = organization.adminId || null;
+      const decisionId = randomUUID();
+      const updated = await runAuditedAdminAction({
+        mongoose: mongooseInstance,
+        AuditLogModel,
+        admin: req.user,
+        organization: organizationId,
+        action: "organization.main_admin.transfer",
+        entityType: "organization",
+        entityId: organizationId,
+        previousStatus: previousAdminId,
+        newStatus: body.adminId,
+        reason,
+        fieldsChanged: ["adminId", "organizationAdminAssignments", "userRoles"],
+        operation: async (session) => {
+          const current = await OrganizationModel.findById(organizationId)
+            .session(session)
+            .lean();
+          if (
+            !current ||
+            String(current.adminId || "") !== String(previousAdminId || "")
+          ) {
+            throw Object.assign(new Error("Organization admin assignment changed; reload and retry"), {
+              statusCode: 409,
+            });
+          }
+
+          const currentCandidate = await UserModel.findById(body.adminId)
+            .select("role organization isActive")
+            .session(session)
+            .lean();
+          const currentMembership = await MembershipModel.findOne({
+            user: body.adminId,
+            organization: organizationId,
+            status: "active",
+          })
+            .session(session)
+            .lean();
+          if (
+            !currentCandidate ||
+            currentCandidate.isActive === false ||
+            !["user", "passenger", "driver", "organizationAdmin", "organizationSubAdmin"].includes(currentCandidate.role) ||
+            (currentCandidate.organization &&
+              String(currentCandidate.organization) !== String(organizationId)) ||
+            !currentMembership
+          ) {
+            throw Object.assign(new Error("The selected account is no longer eligible for this organization"), {
+              statusCode: 409,
+            });
+          }
+
+          if (current.adminId) {
+            const currentUser = await UserModel.findById(current.adminId)
+              .select("role")
+              .session(session)
+              .lean();
+            if (!currentUser || currentUser.role === "superAdmin") {
+              throw Object.assign(new Error("Current main admin requires manual resolution before transfer"), {
+                statusCode: 409,
+              });
+            }
+            if (currentUser.role === "organizationAdmin") {
+              const demoted = await UserModel.updateOne(
+                { _id: current.adminId, role: "organizationAdmin" },
+                {
+                  $set: { role: "organizationSubAdmin" },
+                  $inc: { authVersion: 1 },
+                },
+                { session }
+              );
+              if (demoted.matchedCount === 0) return null;
+            }
+            await OrganizationAdminModel.findOneAndUpdate(
+              { organization: organizationId, user: current.adminId },
+              {
+                $set: {
+                  type: "sub",
+                  status: "active",
+                  permissions: [],
+                  assignedBy: req.user._id,
+                },
+              },
+              { returnDocument: "after", upsert: true, runValidators: true, session }
+            );
+          }
+
+          const promoted = await UserModel.updateOne(
+            {
+              _id: body.adminId,
+              role: currentCandidate.role,
+              isActive: { $ne: false },
+            },
+            {
+              $set: {
+                role: "organizationAdmin",
+                organization: organizationId,
+                organizationEmailVerified: false,
+                organizationMembershipStatus: "active",
+              },
+              $inc: { authVersion: 1 },
+            },
+            { session }
+          );
+          if (promoted.matchedCount === 0) return null;
+
+          await OrganizationAdminModel.findOneAndUpdate(
+            { organization: organizationId, user: body.adminId },
+            {
+              $set: {
+                type: "main",
+                status: "active",
+                permissions: [],
+                assignedBy: req.user._id,
+              },
+            },
+            { returnDocument: "after", upsert: true, runValidators: true, session }
+          );
+          return OrganizationModel.findOneAndUpdate(
+            { _id: organizationId, adminId: previousAdminId },
+            { $set: { adminId: body.adminId } },
+            { returnDocument: "after", runValidators: true, session }
+          ).lean();
+        },
+      });
+
+      if (previousAdminId) await disconnectUserSockets(previousAdminId);
+      await disconnectUserSockets(body.adminId);
+      await notifications.notifyAfterCommit([
+        {
+          recipient: body.adminId,
+          type: "account_security",
+          title: "Organization administrator access granted",
+          message: `You are now the Main Admin for ${updated.name}.`,
+          eventKey: `organization-main-admin:${decisionId}:promoted`,
+        },
+        ...(previousAdminId
+          ? [{
+              recipient: previousAdminId,
+              type: "account_security",
+              title: "Organization administrator access changed",
+              message: `Your Main Admin access for ${updated.name} was transferred.`,
+              eventKey: `organization-main-admin:${decisionId}:transferred`,
+            }]
+          : []),
+      ]);
+      return res.status(200).json({
+        success: true,
+        message: "Organization main admin transferred",
+        organization: safeOrganization(updated),
+      });
+    } catch (error) {
+      if (error.statusCode) return respondError(res, error.statusCode, error.message);
+      logger.error("Organization main admin transfer error:", error.message);
+      return respondError(res, 500, "Unable to transfer organization main admin");
     }
   };
 
@@ -1045,7 +1306,7 @@ export const createAdminPanelController = ({
                 domainVerificationReason: body.reason.trim(),
               },
             },
-            { new: true, runValidators: true, session }
+            { returnDocument: "after", runValidators: true, session }
           ).lean(),
       });
 
@@ -1099,19 +1360,19 @@ export const createAdminPanelController = ({
 
   const listIdentityVerifications = async (req, res) => {
     try {
+      if (req.user?.role !== "superAdmin") {
+        return respondError(res, 403, "Platform Owner access required");
+      }
       const pagination = parsePagination(req.query);
       if (!pagination) return respondError(res, 400, "Invalid pagination values");
       const status = req.query.status || "pending";
       if (!identityStatuses.has(status)) {
         return respondError(res, 400, "Invalid identity status");
       }
-      const organizationIds = await getScope(req, res);
-      if (organizationIds === null && req.user.role !== "superAdmin") return;
       const filter = {
         verificationStatus: status,
         "identityVerification.submittedAt": { $exists: true },
       };
-      if (organizationIds) filter.organization = { $in: organizationIds };
       const [users, total] = await Promise.all([
         UserModel.find(filter)
           .select("name email organization verificationStatus +identityVerification")
@@ -1197,6 +1458,31 @@ export const createAdminPanelController = ({
     }
   };
 
+  const getRideDetails = async (req, res) => {
+    try {
+      if (!mongooseInstance.isValidObjectId(req.params.rideId)) {
+        return respondError(res, 400, "Invalid ride ID");
+      }
+      const organizationIds = await getScope(req, res);
+      if (organizationIds === null && req.user.role !== "superAdmin") return;
+      const scopedUserIds = await getScopedUserIds(organizationIds);
+      const filter = { _id: req.params.rideId };
+      if (scopedUserIds) filter.driver = { $in: scopedUserIds };
+      const ride = await RideModel.findOne(filter)
+        .populate({
+          path: "driver",
+          select: "name email organization isActive",
+          populate: { path: "organization", select: "name" },
+        })
+        .lean();
+      if (!ride) return respondError(res, 404, "Ride not found");
+      return res.status(200).json({ success: true, ride });
+    } catch (error) {
+      logger.error("Admin get ride details error:", error.message);
+      return respondError(res, 500, "Unable to fetch ride details");
+    }
+  };
+
   const listBookings = async (req, res) => {
     try {
       const pagination = parsePagination(req.query);
@@ -1252,6 +1538,48 @@ export const createAdminPanelController = ({
     } catch (error) {
       logger.error("Admin list bookings error:", error.message);
       return respondError(res, 500, "Unable to fetch bookings");
+    }
+  };
+
+  const getBookingDetails = async (req, res) => {
+    try {
+      if (!mongooseInstance.isValidObjectId(req.params.bookingId)) {
+        return respondError(res, 400, "Invalid booking ID");
+      }
+      const organizationIds = await getScope(req, res);
+      if (organizationIds === null && req.user.role !== "superAdmin") return;
+      const scopedUserIds = await getScopedUserIds(organizationIds);
+      const filter = { _id: req.params.bookingId };
+      if (scopedUserIds) {
+        const rideRows = await RideModel.find({
+          driver: { $in: scopedUserIds },
+        }).select("_id").lean();
+        filter.ride = { $in: rideRows.map((ride) => ride._id) };
+        filter.passenger = { $in: scopedUserIds };
+      }
+      const booking = await BookingModel.findOne(filter)
+        .select("+isActive")
+        .populate({
+          path: "passenger",
+          select: "name organization isActive",
+          populate: { path: "organization", select: "name" },
+        })
+        .populate({
+          path: "ride",
+          select:
+            "driver pickupLocation dropLocation pickupLocationName pickupAddress dropLocationName dropAddress departureTime totalSeats availableSeats pricePerSeat vehicleType status",
+          populate: {
+            path: "driver",
+            select: "name organization",
+            populate: { path: "organization", select: "name" },
+          },
+        })
+        .lean();
+      if (!booking) return respondError(res, 404, "Booking not found");
+      return res.status(200).json({ success: true, booking });
+    } catch (error) {
+      logger.error("Admin get booking details error:", error.message);
+      return respondError(res, 500, "Unable to fetch booking details");
     }
   };
 
@@ -1442,7 +1770,7 @@ export const createAdminPanelController = ({
                 reviewedAt: new Date(),
               },
             },
-            { new: true, runValidators: true, session }
+            { returnDocument: "after", runValidators: true, session }
           ),
       });
       return res.status(200).json({
@@ -1603,6 +1931,20 @@ export const createAdminPanelController = ({
       const filter = organizationIds
         ? { organization: { $in: organizationIds } }
         : {};
+      if (req.query.organizationId !== undefined) {
+        if (!mongooseInstance.isValidObjectId(req.query.organizationId)) {
+          return respondError(res, 400, "Invalid organization ID");
+        }
+        if (
+          organizationIds &&
+          !organizationIds.some(
+            (id) => String(id) === String(req.query.organizationId)
+          )
+        ) {
+          return respondError(res, 403, "Organization is outside your scope");
+        }
+        filter.organization = req.query.organizationId;
+      }
       if (req.query.entityType !== undefined) {
         const entityTypes = new Set([
           "user",
@@ -1650,11 +1992,14 @@ export const createAdminPanelController = ({
     getOrganization,
     createOrganization,
     updateOrganization,
+    transferOrganizationMainAdmin,
     verifyOrganizationDomain,
     listDriverApplications,
     listIdentityVerifications,
     listRides,
+    getRideDetails,
     listBookings,
+    getBookingDetails,
     listRatings,
     listReports,
     reviewReport,
@@ -1674,11 +2019,15 @@ export const listOrganizations = controller.listOrganizations;
 export const getOrganization = controller.getOrganization;
 export const createOrganization = controller.createOrganization;
 export const updateOrganization = controller.updateOrganization;
+export const transferOrganizationMainAdmin =
+  controller.transferOrganizationMainAdmin;
 export const verifyOrganizationDomain = controller.verifyOrganizationDomain;
 export const listDriverApplications = controller.listDriverApplications;
 export const listIdentityVerifications = controller.listIdentityVerifications;
 export const listRides = controller.listRides;
+export const getRideDetails = controller.getRideDetails;
 export const listBookings = controller.listBookings;
+export const getBookingDetails = controller.getBookingDetails;
 export const listRatings = controller.listRatings;
 export const listReports = controller.listReports;
 export const reviewReport = controller.reviewReport;

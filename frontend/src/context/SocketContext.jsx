@@ -37,6 +37,7 @@ export const SocketProvider = ({ children }) => {
     const onConnect = () => {
       setConnected(true);
       setSocketError("");
+      window.dispatchEvent(new Event("avonex:notifications-reconnect"));
       notificationsApi
         .unreadCount()
         .then((count) => { if (active) setUnreadCount(count); })
@@ -49,7 +50,10 @@ export const SocketProvider = ({ children }) => {
     };
     const onNotification = (notification) => {
       setToast(notification);
-      setUnreadCount((count) => count + 1);
+      notificationsApi
+        .unreadCount()
+        .then((count) => { if (active) setUnreadCount(count); })
+        .catch((error) => { if (active) setNotificationError(errorMessage(error)); });
       window.dispatchEvent(new CustomEvent("avonex:notification", { detail: notification }));
     };
 

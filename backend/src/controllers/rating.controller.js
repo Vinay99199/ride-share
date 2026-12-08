@@ -4,6 +4,7 @@ import Booking from "../models/Booking.js";
 import Ride from "../models/Ride.js";
 import User from "../models/User.js";
 import { createRatingService } from "../services/rating.service.js";
+import notificationService from "../services/notification.service.js";
 
 const publicRatingFields =
   "_id ride booking reviewer reviewee rating review createdAt updatedAt";
@@ -89,6 +90,7 @@ export const createRatingController = ({
     RideModel,
     UserModel,
   }),
+  notifications = { notifyAfterCommit: async () => {} },
   logger = console,
 } = {}) => {
   const createRating = async (req, res) => {
@@ -101,6 +103,14 @@ export const createRatingController = ({
 
     try {
       const rating = await ratingService.create(req.user._id, req.body);
+      await notifications.notifyAfterCommit([{
+        recipient: rating.reviewee,
+        type: "rating_received",
+        title: "You received a ride review",
+        message: "A ride participant submitted a rating for you.",
+        relatedRide: rating.ride,
+        eventKey: `rating:${rating._id}:received`,
+      }]);
       return res.status(201).json({
         success: true,
         message: "Review submitted successfully",
@@ -274,7 +284,9 @@ export const createRatingController = ({
   };
 };
 
-const controller = createRatingController();
+const controller = createRatingController({
+  notifications: notificationService,
+});
 
 export const createRating = controller.createRating;
 export const getUserRatings = controller.getUserRatings;

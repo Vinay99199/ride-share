@@ -11,8 +11,13 @@ export const notificationTypes = [
   "ride_cancelled",
   "driver_application_approved",
   "driver_application_rejected",
+  "driver_application_submitted",
   "identity_verification_approved",
   "identity_verification_rejected",
+  "identity_verification_submitted",
+  "rating_received",
+  "organization_access_ready",
+  "organization_membership_updated",
   "account_security",
 ];
 

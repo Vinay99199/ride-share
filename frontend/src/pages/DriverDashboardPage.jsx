@@ -5,6 +5,7 @@ import { errorMessage } from "../api/client";
 import { ratingsApi } from "../api/ratings";
 import { ridesApi } from "../api/rides";
 import ReviewCard from "../components/ReviewCard";
+import OrganizationMembershipPanel from "../components/OrganizationMembershipPanel";
 import {
   Button,
   EmptyState,
@@ -16,6 +17,7 @@ import {
   formatDate,
 } from "../components/UI";
 import { useAuth, userId } from "../context/AuthContext";
+import { calculateEstimatedEarnings } from "../utils/driverEarnings";
 
 const DriverDashboardPage = () => {
   const { user } = useAuth();
@@ -64,6 +66,7 @@ const DriverDashboardPage = () => {
     activeRides: rideSummary?.active ?? 0,
     completedRides: rideSummary?.completed ?? 0,
     pendingRequests: bookings.filter((booking) => booking.status === "pending").length,
+    estimatedEarnings: calculateEstimatedEarnings(bookings),
   }), [bookings, rideSummary]);
 
   const upcomingRides = rides
@@ -124,8 +127,12 @@ const DriverDashboardPage = () => {
         <div className="stat-card"><span>ACTIVE</span><strong>{loading ? "—" : metrics.activeRides}</strong><small>Started rides</small></div>
         <div className="stat-card"><span>PENDING REQUESTS</span><strong>{loading ? "—" : metrics.pendingRequests}</strong><small>Awaiting your decision</small></div>
         <div className="stat-card"><span>COMPLETED</span><strong>{loading ? "—" : metrics.completedRides}</strong><small>Ride history</small></div>
+        <div id="earnings" className="stat-card"><span>ESTIMATED EARNINGS</span><strong>{loading || error ? "—" : metrics.estimatedEarnings.toFixed(2)}</strong><small>Confirmed fares on completed rides</small></div>
         <div className="stat-card"><span>DRIVER RATING</span><strong>{Number(ratingAverage).toFixed(1)}<small className="stat-suffix"> / 5</small></strong><small>{ratingCount} received reviews</small></div>
       </div>
+      <p className="field-note">
+        Estimated from confirmed bookings on completed rides. AVONEX does not currently collect fares or process driver payouts.
+      </p>
 
       <div className="content-grid dashboard-grid driver-dashboard-grid">
         <Panel
@@ -148,7 +155,7 @@ const DriverDashboardPage = () => {
             </div>
           ) : (
             <EmptyState
-              illustration="rides"
+              photo="driver"
               title="No upcoming rides"
               description="Create a ride to start sharing seats with your community."
               action={<Link className="text-link" to="/rides/create">Create a ride →</Link>}
@@ -194,6 +201,7 @@ const DriverDashboardPage = () => {
           </Panel>
         </div>
       </div>
+      <OrganizationMembershipPanel />
       <p className="field-note">
         Driver access is based on your approved driver application. You can still use passenger pages to find rides and manage your bookings.
       </p>

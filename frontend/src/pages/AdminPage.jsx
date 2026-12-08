@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { adminApi } from "../api/admin";
 import { errorMessage } from "../api/client";
-import { useAuth } from "../context/AuthContext";
 import {
   Button,
   EmptyState,
   Notice,
   PageHeading,
   Panel,
+  SelectField,
   Spinner,
   Status,
   formatDate,
@@ -15,10 +16,11 @@ import {
 import { UserAvatar } from "../components/VisualAssets";
 
 const AdminPage = () => {
-  const { user } = useAuth();
-  const platformWide = user?.role === "superAdmin";
   const [applications, setApplications] = useState([]);
   const [verifications, setVerifications] = useState([]);
+  const [verificationHistory, setVerificationHistory] = useState([]);
+  const [historyStatus, setHistoryStatus] = useState("verified");
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [driverReasons, setDriverReasons] = useState({});
   const [identityReasons, setIdentityReasons] = useState({});
   const [loading, setLoading] = useState(true);
@@ -42,6 +44,22 @@ const AdminPage = () => {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    setHistoryLoading(true);
+    adminApi.identityVerifications({ status: historyStatus, limit: 20 })
+      .then((history) => {
+        if (active) setVerificationHistory(history.verifications || []);
+      })
+      .catch((requestError) => {
+        if (active) setError(errorMessage(requestError));
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false);
+      });
+    return () => { active = false; };
+  }, [historyStatus]);
 
   const reviewApplication = async (applicationId, status) => {
     const rejectionReason = driverReasons[applicationId]?.trim();
@@ -84,9 +102,16 @@ const AdminPage = () => {
       });
       setSuccess(result.message);
       setVerifications((items) => items.filter((item) => item.id !== verificationId));
+      setHistoryLoading(true);
+      const history = await adminApi.identityVerifications({
+        status: historyStatus,
+        limit: 20,
+      });
+      setVerificationHistory(history.verifications || []);
     } catch (requestError) {
       setError(errorMessage(requestError));
     } finally {
+      setHistoryLoading(false);
       setWorkingId("");
     }
   };
@@ -94,9 +119,9 @@ const AdminPage = () => {
   return (
     <div className="page">
       <PageHeading
-        eyebrow="AUTHORIZED ADMINISTRATION"
+        eyebrow="PLATFORM OWNER"
         title="Review center"
-        description={`${platformWide ? "Platform-wide" : "Organization-scoped"} administration · signed in as ${user?.role}.`}
+        description="Review driver applications and manage identity verification across AVONEX."
         illustration="verification"
       />
       {error && <Notice>{error}</Notice>}
@@ -164,15 +189,14 @@ const AdminPage = () => {
               <EmptyState
                 illustration="rides"
                 title="No pending driver applications"
-                description={platformWide
-                  ? "There are no applications awaiting review across the platform."
-                  : "There are no applications in your authorized organization scope."}
+                description="There are no applications awaiting review across the platform."
               />
             )}
           </Panel>
 
           <Panel
             title="Identity verification"
+            id="identity-verifications"
             action={<span className="count-pill">{verifications.length}</span>}
           >
             {verifications.length ? (
@@ -232,19 +256,64 @@ const AdminPage = () => {
               <EmptyState
                 illustration="verification"
                 title="No pending identity checks"
-                description={platformWide
-                  ? "There are no identity submissions awaiting review across the platform."
-                  : "There are no identity submissions in your authorized organization scope."}
+                description="There are no identity submissions awaiting review across the platform."
               />
             )}
             <Notice type="info">
               Identity review uses only the submitted legal name, document type, and last four characters. No document image or full ID number is stored or displayed.
             </Notice>
           </Panel>
+          <Panel title="Verification history">
+            <SelectField
+              label="Application status"
+              value={historyStatus}
+              onChange={(event) => setHistoryStatus(event.target.value)}
+            >
+              <option value="pending">Pending</option>
+              <option value="verified">Approved</option>
+              <option value="rejected">Rejected</option>
+            </SelectField>
+            {historyLoading ? (
+              <Spinner label="Loading identity verification history..." />
+            ) : verificationHistory.length ? (
+              <div className="admin-application-list">
+                {verificationHistory.map((verification) => (
+                  <article className="admin-application identity-review" key={verification.id}>
+                    <div className="admin-app-user">
+                      <UserAvatar name={verification.user?.name} />
+                      <strong>{verification.user?.name || "Applicant"}</strong>
+                      <span>{verification.user?.email || "No email available"}</span>
+                      <span className="muted">
+                        Organization: {verification.user?.organization?.name || "Not assigned"}
+                      </span>
+                    </div>
+                    <div className="admin-app-details">
+                      <div><span>LEGAL NAME</span><b>{verification.legalName || "—"}</b></div>
+                      <div><span>DOCUMENT</span><b>{verification.documentType?.replaceAll("_", " ") || "—"} · {verification.documentLast4 ? `****${verification.documentLast4}` : "—"}</b></div>
+                      <div><span>SUBMITTED</span><b>{formatDate(verification.submittedAt)}</b></div>
+                      <div><span>REVIEWED</span><b>{formatDate(verification.reviewedAt)}</b></div>
+                      <Status value={verification.status} />
+                      {verification.rejectionReason && (
+                        <div><span>REJECTION REASON</span><b>{verification.rejectionReason}</b></div>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <EmptyState title={`No ${historyStatus} identity applications`} />
+            )}
+            <Link
+              className="button button-outline"
+              to="/platform-control/audit?entityType=identityVerification"
+            >
+              Open identity decision audit logs
+            </Link>
+          </Panel>
         </div>
       )}
       <p className="field-note">
-        Admin routes verify the current user role on the backend. Organization admins can review only records belonging to organizations whose adminId matches their account; SuperAdmin may review platform-wide.
+        Only the Platform Owner can review identity applications. Self-review is denied, and identity decisions remain separate from Driver Application and Organization Membership approvals.
       </p>
     </div>
   );

@@ -63,10 +63,11 @@ test("registration rejects malformed, invalid, and mass-assigned fields before d
   assert.equal(organizationLookups, 0);
 });
 
-test("registration creates a normalized account and never returns its OTP or password", async () => {
+test("registration accepts a personal email and never returns its OTP or password", async () => {
   const organizationId = new mongoose.Types.ObjectId();
   const createdUsers = [];
   const sentEmails = [];
+  const notifications = [];
   const register = createRegisterUserController({
     OrganizationModel: {
       findById: async (id) => {
@@ -93,6 +94,9 @@ test("registration creates a normalized account and never returns its OTP or pas
     },
     bcryptLibrary: { hash: async (value) => `hashed:${value}` },
     emailSender: async (...args) => sentEmails.push(args),
+    notifications: {
+      notifyAfterCommit: async (items) => notifications.push(...items),
+    },
     otpGenerator: () => "123456",
     now: () => new Date("2026-11-26T00:00:00.000Z"),
   });
@@ -101,11 +105,11 @@ test("registration creates a normalized account and never returns its OTP or pas
   await register(
     {
       body: {
+        role: "passenger",
         name: "  Example User ",
-        email: " USER@EXAMPLE.COM ",
+        email: " USER@GMAIL.COM ",
         phone: "+1 555 123 4567",
         password: "StrongPass1!",
-        organization: organizationId.toString(),
       },
     },
     res
@@ -113,15 +117,20 @@ test("registration creates a normalized account and never returns its OTP or pas
 
   assert.equal(res.statusCode, 201);
   assert.equal(createdUsers[0].name, "Example User");
-  assert.equal(createdUsers[0].email, "user@example.com");
+  assert.equal(createdUsers[0].email, "user@gmail.com");
   assert.equal(createdUsers[0].password, "hashed:StrongPass1!");
-  assert.equal(createdUsers[0].emailOtp, "123456");
-  assert.deepEqual(sentEmails, [["user@example.com", "123456"]]);
+  assert.equal(createdUsers[0].emailOtp, undefined);
+  assert.equal(typeof createdUsers[0].emailOtpHash, "string");
+  assert.deepEqual(sentEmails, [["user@gmail.com", "123456"]]);
   assert.equal(JSON.stringify(res.body).includes("123456"), false);
   assert.equal(JSON.stringify(res.body).includes("hashed:"), false);
+  assert.equal(notifications.length, 1);
+  assert.equal(String(notifications[0].recipient), String(res.body.user.id));
+  assert.equal(notifications[0].type, "account_security");
+  assert.equal(notifications[0].eventKey, `account:${res.body.user.id}:registered`);
 });
 
-test("institutional registration rejects personal and pending domains but accepts verified KIT domain", async () => {
+test("registration does not auto-link users based on email domains", async () => {
   const organizationId = new mongoose.Types.ObjectId();
   const identityVerification = {
     legalName: "Example Person",
@@ -133,7 +142,6 @@ test("institutional registration rejects personal and pending domains but accept
     name: "Example Person",
     phone: "555-0101",
     password: "StrongPass1!",
-    organization: organizationId.toString(),
     identityVerification,
   };
   const registerWithOrganization = (organization) =>
@@ -163,8 +171,8 @@ test("institutional registration rejects personal and pending domains but accept
     },
     pendingResponse
   );
-  assert.equal(pendingResponse.statusCode, 403);
-  assert.match(pendingResponse.body.message, /pending verification/i);
+  assert.equal(pendingResponse.statusCode, 201);
+  assert.equal(pendingResponse.body.user.organization, undefined);
 
   const personalResponse = response();
   await registerWithOrganization({
@@ -177,8 +185,8 @@ test("institutional registration rejects personal and pending domains but accept
     { body: { ...baseBody, email: "student@gmail.com" } },
     personalResponse
   );
-  assert.equal(personalResponse.statusCode, 403);
-  assert.match(personalResponse.body.message, /Personal email domains/i);
+  assert.equal(personalResponse.statusCode, 201);
+  assert.equal(personalResponse.body.user.organization, undefined);
 
   let sentEmail;
   const kitRegister = createRegisterUserController({
@@ -208,6 +216,7 @@ test("institutional registration rejects personal and pending domains but accept
   );
   assert.equal(kitResponse.statusCode, 201);
   assert.equal(sentEmail, "student@kit.ac.in");
+  assert.equal(kitResponse.body.user.organization, undefined);
 });
 
 test("public role registration reuses OTP while creating separate approval records", async () => {
@@ -266,7 +275,6 @@ test("public role registration reuses OTP while creating separate approval recor
         email: "passenger@example.edu",
         phone: "555-0101",
         password: "StrongPass1!",
-        organization: organizationId.toString(),
         identityVerification,
       },
     },
@@ -286,7 +294,6 @@ test("public role registration reuses OTP while creating separate approval recor
         email: "driver@example.edu",
         phone: "555-0102",
         password: "StrongPass1!",
-        organization: organizationId.toString(),
         identityVerification,
         licenseNumber: "LIC-1234",
         vehicleNumber: "CAR-123",
@@ -318,14 +325,8 @@ test("public role registration reuses OTP while creating separate approval recor
     },
     organizationResponse
   );
-  assert.equal(organizationResponse.statusCode, 201);
-  assert.equal(createdOrganizations[0].approvalStatus, "pending");
-  assert.deepEqual(createdOrganizations[0].allowedDomains, []);
-  assert.deepEqual(createdOrganizations[0].verifiedDomains, []);
-  assert.equal(createdOrganizations[0].domainVerificationStatus, "pending");
-  assert.equal(createdUsers[2].role, "organization");
-  assert.equal(createdUsers[2].organization, organizationAccountId);
-  assert.equal(createdUsers[2].identityVerification, undefined);
+  assert.equal(organizationResponse.statusCode, 400);
+  assert.equal(createdOrganizations.length, 0);
 });
 
 test("login validates payloads, hides credential failures, and requires verified active accounts", async () => {
@@ -341,6 +342,7 @@ test("login validates payloads, hides credential failures, and requires verified
     password: "password-hash",
   };
   let passwordValid = false;
+  let loginNotifications = [];
   const login = createLoginUserController({
     UserModel: {
       findOne: (filter) => ({
@@ -351,6 +353,13 @@ test("login validates payloads, hides credential failures, and requires verified
       compare: async () => passwordValid,
     },
     tokenGenerator: (userId, authVersion) => `${userId}:${authVersion}`,
+    sessions: {
+      issueRefreshToken: async () => ({ _id: "session-1", token: "opaque-refresh-token" }),
+    },
+    setRefreshCookie: () => {},
+    notifications: {
+      notifyAfterCommit: async (items) => { loginNotifications = items; },
+    },
   });
 
   const invalid = response();
@@ -385,4 +394,38 @@ test("login validates payloads, hides credential failures, and requires verified
   );
   assert.equal(successful.statusCode, 200);
   assert.equal(successful.body.token, `${user._id}:2`);
+  assert.equal(loginNotifications[0].type, "account_security");
+  assert.equal(loginNotifications[0].eventKey, `account-security:${user._id}:session:session-1`);
+});
+
+test("general password login rejects organization Main Admins even with valid credentials", async () => {
+  const user = {
+    _id: new mongoose.Types.ObjectId(),
+    email: "office@example.edu",
+    role: "organizationAdmin",
+    password: "valid-password-hash",
+    isActive: true,
+    isEmailVerified: true,
+  };
+  let sessionsIssued = 0;
+  const login = createLoginUserController({
+    UserModel: {
+      findOne: () => ({ select: async () => user }),
+    },
+    bcryptLibrary: { compare: async () => true },
+    excludedRoles: ["superAdmin", "platformIdentityReviewer", "organizationAdmin"],
+    sessions: {
+      issueRefreshToken: async () => {
+        sessionsIssued += 1;
+        return { token: "refresh-token" };
+      },
+    },
+  });
+  const res = response();
+
+  await login({ body: { email: user.email, password: "correct-password" } }, res);
+
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.body.message, "Invalid email or password");
+  assert.equal(sessionsIssued, 0);
 });

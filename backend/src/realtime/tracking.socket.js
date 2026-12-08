@@ -30,11 +30,12 @@ export const createSocketAuthentication = ({
     }
 
     const [user, isRevoked] = await Promise.all([
-      UserModel.findById(decoded.id).select("_id isActive +authVersion"),
+      UserModel.findById(decoded.id).select("_id role isActive +authVersion"),
       sessions.isRevoked(token),
     ]);
     if (
       !user ||
+      user.role === "platformIdentityReviewer" ||
       user.isActive === false ||
       (user.authVersion ?? 0) !== (decoded.authVersion ?? 0) ||
       isRevoked
@@ -43,6 +44,15 @@ export const createSocketAuthentication = ({
     }
 
     socket.data.userId = String(user._id);
+    socket.data.authVersion = user.authVersion ?? 0;
+    socket.data.revalidateUser = async () => {
+      const current = await UserModel.findById(user._id).select("_id role isActive +authVersion");
+      if (!current || current.role === "platformIdentityReviewer" || current.isActive === false ||
+        (current.authVersion ?? 0) !== (socket.data.authVersion ?? 0)) {
+        socket.disconnect(true);
+        throw new Error("Session is no longer active");
+      }
+    };
     socket.data.tokenHash = hashToken(token);
     await socket.join(`user-session:${socket.data.tokenHash}`);
     await socket.join(`user-sessions:${socket.data.userId}`);
@@ -60,6 +70,11 @@ export const registerTrackingSocketHandlers = (
   io.use(createSocketAuthentication());
 
   io.on("connection", (socket) => {
+    const revalidateUser = async () => {
+      if (typeof socket.data.revalidateUser === "function") {
+        await socket.data.revalidateUser();
+      }
+    };
     const acknowledge = (ack, result) => {
       if (typeof ack === "function") {
         ack(result);
@@ -71,6 +86,7 @@ export const registerTrackingSocketHandlers = (
     socket.on("tracking:join", async (payload = {}, ack) => {
       let room;
       try {
+        await revalidateUser();
         await service.authorizeTrackingAccess(
           payload.rideId,
           socket.data.userId
@@ -106,6 +122,7 @@ export const registerTrackingSocketHandlers = (
 
     socket.on("tracking:location:update", async (payload = {}, ack) => {
       try {
+        await revalidateUser();
         const location = await service.updateLocation(
           payload.rideId,
           socket.data.userId,

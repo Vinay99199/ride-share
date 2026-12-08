@@ -25,6 +25,20 @@ const userSchema = new mongoose.Schema(
     emailOtpExpiresAt: {
       type: Date,
     },
+    emailOtpHash: {
+      type: String,
+      select: false,
+    },
+    emailOtpAttempts: {
+      type: Number,
+      default: 0,
+      min: 0,
+      select: false,
+    },
+    emailOtpLockedUntil: {
+      type: Date,
+      select: false,
+    },
     phone: {
       type: String,
       required: true,
@@ -41,6 +55,28 @@ const userSchema = new mongoose.Schema(
       min: 0,
       select: false,
       validate: Number.isInteger,
+    },
+    mfaEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    mfaSecretEncrypted: {
+      type: String,
+      select: false,
+    },
+    mfaPendingSecretEncrypted: {
+      type: String,
+      select: false,
+    },
+    mfaRecoveryCodeHashes: {
+      type: [String],
+      default: undefined,
+      select: false,
+    },
+    mfaLastUsedStep: {
+      type: Number,
+      default: -1,
+      select: false,
     },
     pendingEmail: {
       type: String,
@@ -60,7 +96,15 @@ const userSchema = new mongoose.Schema(
     organization: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Organization",
-      required: true,
+    },
+    organizationEmailVerified: {
+      type: Boolean,
+      default: false,
+    },
+    organizationMembershipStatus: {
+      type: String,
+      enum: ["pending", "active", "rejected", "suspended", "unlinked"],
+      default: "unlinked",
     },
 
     homeLocation: {
@@ -87,8 +131,8 @@ const userSchema = new mongoose.Schema(
 
     verificationStatus: {
       type: String,
-      enum: ["pending", "verified", "rejected"],
-      default: "pending",
+      enum: ["not_submitted", "pending", "verified", "rejected"],
+      default: "not_submitted",
     },
 
     rating: {
@@ -115,6 +159,7 @@ const userSchema = new mongoose.Schema(
         "driver",
         "organization",
         "organizationAdmin",
+        "organizationSubAdmin",
         "superAdmin",
       ],
       default: "user",
@@ -144,6 +189,16 @@ const userSchema = new mongoose.Schema(
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
           },
+          verificationMethod: {
+            type: String,
+            enum: ["reviewer", "platform_owner_self_attestation"],
+          },
+          ownerAttestedAt: { type: Date },
+          ownerAttestedBy: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+          },
+          ownerAttestationPolicyVersion: { type: String, trim: true, maxlength: 40 },
         },
         { _id: false }
       ),

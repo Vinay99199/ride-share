@@ -165,7 +165,7 @@ export const createAdminController = ({
                     : null,
               },
             },
-            { new: true, runValidators: true, session }
+            { returnDocument: "after", runValidators: true, session }
           ),
       });
 

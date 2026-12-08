@@ -120,6 +120,17 @@ export const createBookingController = ({
         message: "Ride not found",
       });
     }
+    if (
+      req.organizationMembership?.organization &&
+      (!ride.organization ||
+        String(ride.organization) !== String(req.organizationMembership.organization))
+    ) {
+      return res.status(403).json({
+        success: false,
+        code: "CROSS_ORGANIZATION_RIDE",
+        message: "This ride belongs to a different organization",
+      });
+    }
 
     if (ride.driver.equals(req.user._id)) {
       return res.status(403).json({
@@ -448,7 +459,7 @@ export const cancelBooking = async (req, res) => {
           status: { $in: ["pending", "confirmed"] },
         },
         { $set: { status: "cancelled", isActive: false } },
-        { new: false, session }
+        { returnDocument: "before", session }
       );
 
       if (!previousBooking) {
@@ -555,7 +566,7 @@ export const cancelBookingByDriver = async (req, res) => {
           isActive: true,
         },
         { $set: { status: "cancelled", isActive: false } },
-        { new: false, session }
+        { returnDocument: "before", session }
       );
       if (!cancelledBooking) {
         throw bookingOperationError(
@@ -696,7 +707,7 @@ export const createReviewBookingController = ({
       const rejectedBooking = await BookingModel.findOneAndUpdate(
         { _id: booking._id, status: "pending", isActive: true },
         { $set: { status: "rejected", isActive: false } },
-        { new: true, runValidators: true }
+        { returnDocument: "after", runValidators: true }
       );
 
       if (!rejectedBooking) {
@@ -739,7 +750,7 @@ export const createReviewBookingController = ({
           availableSeats: { $gte: booking.seatsBooked },
         },
         { $inc: { availableSeats: -booking.seatsBooked } },
-        { new: true, session }
+        { returnDocument: "after", session }
       );
 
       if (!updatedRide) {
@@ -752,7 +763,7 @@ export const createReviewBookingController = ({
       confirmedBooking = await BookingModel.findOneAndUpdate(
         { _id: booking._id, status: "pending", isActive: true },
         { $set: { status: "confirmed" } },
-        { new: true, runValidators: true, session }
+        { returnDocument: "after", runValidators: true, session }
       );
 
       if (!confirmedBooking) {

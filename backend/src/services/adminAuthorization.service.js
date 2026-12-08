@@ -6,7 +6,11 @@ export const getAdminOrganizationIds = async (
 ) => {
   if (user?.role === "superAdmin") return null;
 
-  const organizations = await OrganizationModel.find({
+  if (["organizationSubAdmin", "organizationAdmin"].includes(user?.role) && user.organization) {
+    return [user.organization];
+  }
+
+  let organizations = await OrganizationModel.find({
     adminId: user?._id,
   })
     .select("_id approvalStatus")
@@ -29,14 +33,20 @@ export const canManageOrganization = async (
   if (user?.role === "superAdmin") return true;
   if (!organizationId) return false;
 
-  return Boolean(
-    await OrganizationModel.exists({
-      _id: organizationId,
-      adminId: user?._id,
-      $or: [
-        { approvalStatus: "approved" },
-        { approvalStatus: { $exists: false } },
-      ],
-    })
-  );
+  if (["organizationSubAdmin", "organizationAdmin"].includes(user?.role)) {
+    return Boolean(
+      user.organization &&
+      String(user.organization) === String(organizationId)
+    );
+  }
+
+  const legacyMain = await OrganizationModel.exists({
+    _id: organizationId,
+    adminId: user?._id,
+    $or: [
+      { approvalStatus: "approved" },
+      { approvalStatus: { $exists: false } },
+    ],
+  });
+  return Boolean(legacyMain);
 };

@@ -1,6 +1,11 @@
 import axios from "axios";
+import {
+  createSingleFlightRefresh,
+  retryAfterRefresh,
+} from "./sessionRefresh";
 
 const TOKEN_KEY = "avonex_token";
+let unauthorizedEventSent = false;
 
 export const getStoredToken = () => {
   const token = localStorage.getItem(TOKEN_KEY);
@@ -20,6 +25,7 @@ export const getStoredToken = () => {
 export const storeToken = (token) => {
   localStorage.setItem(TOKEN_KEY, token);
   sessionStorage.removeItem(TOKEN_KEY);
+  unauthorizedEventSent = false;
 };
 
 export const clearStoredToken = () => {
@@ -27,10 +33,38 @@ export const clearStoredToken = () => {
   sessionStorage.removeItem(TOKEN_KEY);
 };
 
+const notifyUnauthorized = () => {
+  if (unauthorizedEventSent || typeof window === "undefined") return;
+  unauthorizedEventSent = true;
+  window.dispatchEvent(new Event("avonex:unauthorized"));
+};
+
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api",
   headers: { "Content-Type": "application/json" },
   timeout: 15000,
+  withCredentials: true,
+});
+
+const refreshApi = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api",
+  timeout: 15000,
+  withCredentials: true,
+});
+
+const refreshAccessToken = createSingleFlightRefresh(async () => {
+  const { data } = await refreshApi.post("/auth/refresh");
+  if (!data?.token) throw new Error("Session refresh returned no access token");
+  const previousToken = getStoredToken();
+  storeToken(data.token);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("avonex:token-refreshed", {
+        detail: { token: data.token, previousToken },
+      })
+    );
+  }
+  return data.token;
 });
 
 api.interceptors.request.use((config) => {
@@ -42,16 +76,45 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    const url = error.config?.url || "";
-    if (error.response?.status === 401 && !url.includes("/auth/login")) {
+    const config = error.config;
+    const url = config?.url || "";
+    if (
+      error.response?.status === 401 &&
+      config &&
+      !config._avonexRetry &&
+      !url.includes("/auth/login") &&
+      !url.includes("/auth/refresh")
+    ) {
       const requestAuthorization =
-        error.config?.headers?.get?.("Authorization") ||
-        error.config?.headers?.Authorization ||
-        error.config?.headers?.authorization;
+        config.headers?.get?.("Authorization") ||
+        config.headers?.Authorization ||
+        config.headers?.authorization;
       const currentToken = getStoredToken();
-      if (requestAuthorization === `Bearer ${currentToken}`) {
-        clearStoredToken();
-        window.dispatchEvent(new Event("avonex:unauthorized"));
+      if (currentToken && requestAuthorization === `Bearer ${currentToken}`) {
+        return retryAfterRefresh({
+          config,
+          refresh: refreshAccessToken,
+          retry: (originalConfig) => api(originalConfig),
+          onRefreshFailure: (refreshError) => {
+            if (
+              refreshError.response?.status === 401 &&
+              getStoredToken() === currentToken
+            ) {
+              clearStoredToken();
+              notifyUnauthorized();
+            } else if (refreshError.response?.status !== 401) {
+              error.sessionRefreshUnavailable = true;
+            }
+          },
+          onRetryFailure: (retryError) => {
+            if (retryError.response?.status === 401 && getStoredToken()) {
+              clearStoredToken();
+              notifyUnauthorized();
+            }
+          },
+        }).catch((renewalError) =>
+          Promise.reject(config._avonexRetry ? renewalError : error)
+        );
       }
     }
     return Promise.reject(error);

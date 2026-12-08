@@ -7,6 +7,7 @@ export const ridesApi = {
   mine: (params = {}) =>
     api.get("/rides/my-rides", { params }).then(({ data }) => data),
   create: (body) => api.post("/rides", body).then(({ data }) => data),
+  update: (rideId, body) => api.patch(`/rides/${rideId}`, body).then(({ data }) => data),
   cancel: (rideId) =>
     api.patch(`/rides/${rideId}/cancel`).then(({ data }) => data),
 };

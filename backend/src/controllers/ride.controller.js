@@ -308,6 +308,9 @@ export const createRideSearchController = ({
       departureTime: { $gt: currentTime },
       driver: { $ne: req.user._id },
     };
+    if (!["superAdmin"].includes(req.user?.role) && req.organizationMembership?.organization) {
+      filter.organization = req.organizationMembership.organization;
+    }
 
     if (dateStart) {
       filter.departureTime = {
@@ -553,6 +556,10 @@ export const createRideController = ({
 
     const ride = await RideModel.create({
       driver: req.user._id,
+      organization:
+        req.organizationMembership?.organization ||
+        req.user.organization ||
+        undefined,
       pickupLocation: pickup.point,
       dropLocation: drop.point,
       ...(pickup.name ? { pickupLocationName: pickup.name } : {}),
@@ -581,6 +588,143 @@ export const createRideController = ({
 };
 
 export const createRide = createRideController();
+
+export const createUpdateRideController = ({
+  RideModel = Ride,
+  BookingModel = Booking,
+  now = () => Date.now(),
+} = {}) => async (req, res) => {
+  const { rideId } = req.params || {};
+  if (!mongoose.isValidObjectId(rideId)) {
+    return res.status(400).json({ success: false, message: "Invalid ride ID" });
+  }
+  const body = req.body;
+  const allowedFields = new Set([
+    "pickupLocation",
+    "dropLocation",
+    "departureTime",
+    "totalSeats",
+    "pricePerSeat",
+    "vehicleType",
+  ]);
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    !Object.keys(body).length ||
+    Object.keys(body).some((field) => !allowedFields.has(field))
+  ) {
+    return res.status(400).json({ success: false, message: "Invalid ride update" });
+  }
+
+  const ride = await RideModel.findOne({
+    _id: rideId,
+    driver: req.user._id,
+    status: "scheduled",
+    startedAt: null,
+  });
+  if (!ride) {
+    return res.status(404).json({ success: false, message: "Scheduled ride not found" });
+  }
+  if (new Date(ride.departureTime).getTime() <= now()) {
+    return res.status(409).json({ success: false, message: "A departed ride cannot be edited" });
+  }
+
+  const activeBooking = await BookingModel.exists({
+    ride: rideId,
+    status: { $in: ["pending", "confirmed"] },
+    isActive: true,
+  });
+  if (activeBooking || ride.availableSeats !== ride.totalSeats) {
+    return res.status(409).json({
+      success: false,
+      message: "A ride with active bookings cannot be edited",
+    });
+  }
+
+  const updates = {};
+  for (const field of ["pickupLocation", "dropLocation"]) {
+    if (Object.prototype.hasOwnProperty.call(body, field)) {
+      const location = normalizeRideLocation(body[field]);
+      if (!location) {
+        return res.status(400).json({
+          success: false,
+          message: `${field === "pickupLocation" ? "Pickup" : "Drop"} must contain valid coordinates and location details`,
+        });
+      }
+      updates[field] = location.point;
+      updates[`${field === "pickupLocation" ? "pickup" : "drop"}LocationName`] = location.name;
+      updates[`${field === "pickupLocation" ? "pickup" : "drop"}Address`] = location.address;
+    }
+  }
+
+  if (Object.prototype.hasOwnProperty.call(body, "departureTime")) {
+    const departureTime = new Date(body.departureTime);
+    if (
+      typeof body.departureTime !== "string" ||
+      Number.isNaN(departureTime.getTime()) ||
+      departureTime.getTime() <= now()
+    ) {
+      return res.status(400).json({ success: false, message: "Departure time must be in the future" });
+    }
+    updates.departureTime = departureTime;
+  }
+  if (Object.prototype.hasOwnProperty.call(body, "totalSeats")) {
+    if (!Number.isInteger(body.totalSeats) || body.totalSeats < 1) {
+      return res.status(400).json({ success: false, message: "Total seats must be a positive integer" });
+    }
+    updates.totalSeats = body.totalSeats;
+    updates.availableSeats = body.totalSeats;
+  }
+  if (Object.prototype.hasOwnProperty.call(body, "pricePerSeat")) {
+    if (
+      typeof body.pricePerSeat !== "number" ||
+      !Number.isFinite(body.pricePerSeat) ||
+      body.pricePerSeat < 0
+    ) {
+      return res.status(400).json({ success: false, message: "Price per seat must be non-negative" });
+    }
+    updates.pricePerSeat = body.pricePerSeat;
+  }
+  if (Object.prototype.hasOwnProperty.call(body, "vehicleType")) {
+    if (!["car", "bike"].includes(body.vehicleType)) {
+      return res.status(400).json({ success: false, message: "Vehicle type must be car or bike" });
+    }
+    if (body.vehicleType !== req.driverApplication.vehicleType) {
+      return res.status(403).json({
+        success: false,
+        message: `Ride vehicle type must match your approved driver application (${req.driverApplication.vehicleType})`,
+      });
+    }
+    updates.vehicleType = body.vehicleType;
+  }
+
+  const updatedRide = await RideModel.findOneAndUpdate(
+    {
+      _id: rideId,
+      driver: req.user._id,
+      status: "scheduled",
+      startedAt: null,
+      availableSeats: ride.availableSeats,
+      totalSeats: ride.totalSeats,
+    },
+    { $set: updates },
+    { returnDocument: "after", runValidators: true }
+  );
+  if (!updatedRide) {
+    return res.status(409).json({
+      success: false,
+      message: "Ride changed while editing; reload and try again",
+    });
+  }
+  return res.status(200).json({
+    success: true,
+    message: "Ride updated successfully",
+    ride: updatedRide,
+  });
+};
+
+export const updateRide = createUpdateRideController();
 
 const myRideSorts = {
   departure_asc: { departureTime: 1, _id: 1 },
@@ -843,6 +987,9 @@ export const getAvailableRides = async (req, res) => {
       availableSeats: { $gt: 0 },
       departureTime: { $gt: new Date() },
     };
+    if (req.organizationMembership?.organization) {
+      filter.organization = req.organizationMembership.organization;
+    }
 
     if (pickup.coordinates) {
       filter.pickupLocation = {
@@ -919,6 +1066,16 @@ export const getRideDetails = async (req, res) => {
         message: "Ride not found",
       });
     }
+    if (
+      req.organizationMembership?.organization &&
+      (!ride.organization ||
+        String(ride.organization) !== String(req.organizationMembership.organization))
+    ) {
+      return res.status(404).json({
+        success: false,
+        message: "Ride not found in your organization",
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -973,7 +1130,7 @@ export const cancelRide = async (req, res) => {
         startedAt: null,
       },
       { $set: { status: "cancelled", trackingActive: false } },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     ).populate("driver", publicDriverFields);
 
     if (!cancelledRide) {

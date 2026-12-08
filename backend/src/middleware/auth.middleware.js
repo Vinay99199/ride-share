@@ -64,6 +64,10 @@ export const createAuthMiddleware = ({
       });
     }
 
+    if (user.role === "platformIdentityReviewer") {
+      return unauthorized(res, "This account is no longer authorized. Please sign in with an active AVONEX account.");
+    }
+
     if ((user.authVersion ?? 0) !== (decoded.authVersion ?? 0)) {
       return unauthorized(res, "Session expired. Please sign in again.");
     }
@@ -84,6 +88,7 @@ export const createAuthMiddleware = ({
     req.authTokenHash = hashToken(token);
     req.authTokenExpiresAt = new Date(decoded.exp * 1000);
     req.authVersion = user.authVersion ?? 0;
+    req.mfaVerified = decoded.mfaVerified === true;
     user.set("authVersion", undefined);
     req.user = user;
     return next();

@@ -68,6 +68,7 @@ const createFixture = ({
     { _id: passengerId, name: "Passenger", rating: 0, ratingCount: 0 },
   ];
   const ratings = [];
+  const notifications = [];
   let nextRatingId = 1;
   const RatingModel = {
     create: async ([data]) => {
@@ -186,10 +187,13 @@ const createFixture = ({
     RideModel,
     UserModel,
     ratingService,
+    notifications: {
+      notifyAfterCommit: async (items) => notifications.push(...items),
+    },
     logger: { error() {} },
   });
 
-  return { bookings, controller, ratingService, ratings, ride, users };
+  return { bookings, controller, ratingService, ratings, ride, users, notifications };
 };
 
 const response = () => ({
@@ -292,6 +296,10 @@ test("validates integer ratings and rejects unexpected identity fields", async (
     valid
   );
   assert.equal(valid.statusCode, 201);
+  assert.equal(fixture.notifications.length, 1);
+  assert.equal(fixture.notifications[0].type, "rating_received");
+  assert.equal(String(fixture.notifications[0].recipient), driverId);
+  assert.equal(String(fixture.notifications[0].relatedRide), rideId);
 });
 
 test("only the review owner can update or delete; aggregates stay accurate", async () => {

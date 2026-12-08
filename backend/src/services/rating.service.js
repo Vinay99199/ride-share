@@ -129,7 +129,7 @@ export const createRatingService = ({
       const updated = await RatingModel.findOneAndUpdate(
         { _id: ratingId, reviewer },
         { $set: changes },
-        { new: true, runValidators: true, session }
+        { returnDocument: "after", runValidators: true, session }
       );
       if (!updated) {
         throw ratingError(409, "Review changed before it could be updated");

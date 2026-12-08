@@ -7,6 +7,7 @@ import { Button, initials } from "./UI";
 import ThemeSwitcher from "./ThemeSwitcher";
 import LanguageSwitcher from "./LanguageSwitcher";
 import { useTranslation } from "react-i18next";
+import { organizationAdminsApi } from "../api/organizationAdmins";
 
 export const Layout = () => {
   const { t } = useTranslation();
@@ -15,7 +16,8 @@ export const Layout = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const adminUser = ["organizationAdmin", "superAdmin"].includes(user?.role);
+  const [organizationPermissions, setOrganizationPermissions] = useState([]);
+  const adminUser = ["organizationAdmin", "organizationSubAdmin", "superAdmin"].includes(user?.role);
   const organizationUser = user?.role === "organization";
   const hideFooter =
     location.pathname === "/live-tracking" ||
@@ -26,16 +28,34 @@ export const Layout = () => {
   const approvedDriver =
     driverAccount && driverApplication?.status === "approved";
   const links = adminUser
-    ? [
-        { to: "/admin/analytics", label: t("common.nav.adminDashboard"), mark: "AD" },
-        { to: "/admin", label: t("common.nav.reviewCenter"), mark: "RC" },
-        { to: "/admin/users", label: t("common.nav.userManagement"), mark: "UM" },
-        ...(user?.role === "superAdmin"
-          ? [{ to: "/admin/organizations", label: t("common.nav.organizations"), mark: "OR" }]
-          : []),
-        { to: "/admin/monitoring", label: t("common.nav.rideMonitoring"), mark: "RM" },
-        { to: "/admin/reports", label: t("common.nav.reports"), mark: "RR" },
-        { to: "/admin/audit", label: t("common.nav.auditLog"), mark: "AL" },
+    ? user?.role === "superAdmin"
+      ? [
+          { to: "/admin/analytics", label: t("common.nav.adminDashboard"), mark: "AD" },
+          { to: "/admin", label: t("common.nav.reviewCenter"), mark: "RC" },
+          { to: "/admin/users", label: t("common.nav.userManagement"), mark: "UM" },
+          { to: "/admin/organization-applications", label: "Organization applications", mark: "OA" },
+          { to: "/admin/organizations", label: t("common.nav.organizations"), mark: "OR" },
+          { to: "/admin/monitoring", label: t("common.nav.rideMonitoring"), mark: "RM" },
+          { to: "/admin/reports", label: t("common.nav.reports"), mark: "RR" },
+          { to: "/admin/audit", label: t("common.nav.auditLog"), mark: "AL" },
+          { to: "/notifications", label: t("common.nav.notifications"), mark: "07" },
+          { to: "/settings", label: t("common.nav.settings"), mark: "ST" },
+          { to: "/help", label: t("common.nav.help"), mark: "HS" },
+          { to: "/profile", label: t("common.nav.profile"), mark: "08" },
+        ]
+      : [
+          { to: "/organization/dashboard/overview", label: "Overview", mark: "OV", permission: "analytics.view" },
+          { to: "/organization/dashboard/members", label: "Members", mark: "MB", permission: "members.view" },
+          { to: "/organization/dashboard/membership-requests", label: "Membership Requests", mark: "MR", permission: "membershipRequests.view" },
+          { to: "/organization/dashboard/drivers", label: "Drivers", mark: "DR", permission: "drivers.view" },
+          { to: "/organization/dashboard/rides", label: "Rides", mark: "RD", permission: "rides.view" },
+          { to: "/organization/dashboard/bookings", label: "Bookings", mark: "BK", permission: "bookings.view" },
+          { to: "/organization/dashboard/complaints", label: "Complaints", mark: "CP", permission: "complaints.view" },
+          { to: "/organization/dashboard/reviews", label: "Reviews", mark: "RV", permission: "reviews.view" },
+          { to: "/organization/sub-admins", label: "Sub-Admins", mark: "SA", permission: "subAdmins.manage" },
+          { to: "/organization/dashboard/analytics", label: "Analytics", mark: "AN", permission: "reports.view" },
+          { to: "/organization/dashboard/settings", label: "Settings", mark: "ST", permission: "organization.settings.view" },
+          { to: "/organization/dashboard/audit", label: "Audit Logs", mark: "AL", permission: "audit.view" },
         { to: "/notifications", label: t("common.nav.notifications"), mark: "07" },
         { to: "/settings", label: t("common.nav.settings"), mark: "ST" },
         { to: "/help", label: t("common.nav.help"), mark: "HS" },
@@ -96,10 +116,24 @@ export const Layout = () => {
         { to: "/profile", label: t("common.nav.profile"), mark: "08" },
         ];
 
+  const visibleLinks = links.filter((link) => {
+    if (!["organizationAdmin", "organizationSubAdmin"].includes(user?.role)) return true;
+    if (link.mainAdminOnly) return user.role === "organizationAdmin";
+    if (link.to === "/organization/dashboard/settings") {
+      return user.role === "organizationAdmin" ||
+        organizationPermissions.includes("organization.settings.view") ||
+        organizationPermissions.includes("membershipCode.manage");
+    }
+    if (!link.permission) return true;
+    return user.role === "organizationAdmin" || organizationPermissions.includes(link.permission);
+  });
+
   const workspaceLabel = adminUser
     ? user?.role === "superAdmin"
       ? t("common.ui.labels.platformWorkspace")
-      : t("common.ui.labels.adminWorkspace")
+      : ["organizationAdmin", "organizationSubAdmin"].includes(user?.role)
+        ? t("common.ui.labels.adminWorkspace")
+        : t("common.ui.labels.adminWorkspace")
     : organizationUser
       ? t("common.ui.labels.organizationWorkspace")
       : approvedDriver
@@ -113,12 +147,31 @@ export const Layout = () => {
   }, [location.pathname]);
 
   useEffect(() => {
+    if (!["organizationAdmin", "organizationSubAdmin"].includes(user?.role)) {
+      setOrganizationPermissions([]);
+      return;
+    }
+    organizationAdminsApi.permissions()
+      .then((data) => setOrganizationPermissions(data.permissions || []))
+      .catch(() => setOrganizationPermissions([]));
+  }, [user?.role]);
+
+  useEffect(() => {
     if (!mobileNavOpen) return undefined;
     const closeOnEscape = (event) => {
       if (event.key === "Escape") setMobileNavOpen(false);
     };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [mobileNavOpen]);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
   }, [mobileNavOpen]);
 
   const dismissNotification = () => {
@@ -151,7 +204,7 @@ export const Layout = () => {
           <span />
           <span />
         </button>
-        <NavLink className="brand" to={adminUser ? "/admin/analytics" : organizationUser ? "/organization/dashboard" : approvedDriver ? "/driver/dashboard" : user?.role === "driver" ? "/driver-application" : "/app"} aria-label="AVONEX home">
+        <NavLink className="brand" to={user?.role === "superAdmin" ? "/admin/analytics" : ["organizationAdmin", "organizationSubAdmin"].includes(user?.role) ? "/organization/sub-admins" : organizationUser ? "/organization/dashboard" : approvedDriver ? "/driver/dashboard" : user?.role === "driver" ? "/driver-application" : "/app"} aria-label="AVONEX home">
           <span className="brand-mark">A</span>
           <span>AVONEX<small>SMART MOBILITY</small></span>
         </NavLink>
@@ -185,7 +238,7 @@ export const Layout = () => {
             <span className="avatar">{initials(user?.name)}</span>
             <span className="topbar-user-name">{user?.name || "Account"}</span>
           </NavLink>
-          <Button variant="ghost" className="logout-button" onClick={signOut}>
+          <Button variant="outline" className="logout-button" onClick={signOut}>
             {t("common.nav.signOut")}
           </Button>
         </div>
@@ -225,7 +278,7 @@ export const Layout = () => {
             </span>
           </NavLink>
           <nav id="primary-navigation" aria-label={t("common.ui.labels.mainNavigation")}>
-            {links.map(({ to, label }) => (
+            {visibleLinks.map(({ to, label }) => (
               <NavLink key={to} to={to} end={to === "/admin"} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}>
                 <NavIcon to={to} />
                 <span>{label}</span>
@@ -255,7 +308,7 @@ export const Layout = () => {
         </main>
       </div>
 
-      {!hideFooter && <Footer />}
+      {!hideFooter && <Footer organizationNavigation={visibleLinks} />}
 
       {toast && (
         <button className="toast-card" onClick={dismissNotification} type="button">

@@ -1,4 +1,6 @@
 import DriverApplication from "../models/DriverApplication.js";
+import User from "../models/User.js";
+import notificationService from "../services/notification.service.js";
 
 const allowedApplicationFields = new Set([
   "licenseNumber",
@@ -8,6 +10,8 @@ const allowedApplicationFields = new Set([
 
 export const createDriverApplicationController = ({
   DriverApplicationModel = DriverApplication,
+  reviewerRecipients = async () => [],
+  notifications = { notifyAfterCommit: async () => {} },
   logger = console,
 } = {}) => ({
   getMyDriverApplication: async (req, res) => {
@@ -42,6 +46,40 @@ export const createDriverApplicationController = ({
       return res.status(500).json({
         success: false,
         message: "Unable to fetch your driver application",
+      });
+    }
+  },
+
+  listMyDriverApplications: async (req, res) => {
+    try {
+      const applications = await DriverApplicationModel.find({
+        user: req.user._id,
+      })
+        .sort({ createdAt: -1, _id: -1 })
+        .lean();
+      return res.status(200).json({
+        success: true,
+        applications: applications.map((application) => {
+          const licenseNumber = String(application.licenseNumber || "");
+          return {
+            id: application._id,
+            licenseNumber: licenseNumber
+              ? `****${licenseNumber.slice(-4)}`
+              : null,
+            vehicleNumber: application.vehicleNumber,
+            vehicleType: application.vehicleType,
+            status: application.status,
+            rejectionReason: application.rejectionReason || null,
+            createdAt: application.createdAt,
+            updatedAt: application.updatedAt,
+          };
+        }),
+      });
+    } catch (error) {
+      logger.error("List own driver applications error:", error.message);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to fetch your driver application history",
       });
     }
   },
@@ -119,6 +157,13 @@ export const createDriverApplicationController = ({
         });
       }
 
+      const reviewers = [
+        ...new Map(
+          (await reviewerRecipients(req.user._id))
+            .filter((reviewer) => String(reviewer._id) !== String(req.user._id))
+            .map((reviewer) => [String(reviewer._id), reviewer])
+        ).values(),
+      ];
       const application = await DriverApplicationModel.create({
         user: req.user._id,
         licenseNumber: licenseNumber.trim(),
@@ -126,6 +171,23 @@ export const createDriverApplicationController = ({
         vehicleType,
         status: "pending",
       });
+
+      await notifications.notifyAfterCommit([
+        {
+          recipient: req.user._id,
+          type: "driver_application_submitted",
+          title: "Driver application submitted",
+          message: "Your driver application is pending review.",
+          eventKey: `driver-application:${application._id}:submitted`,
+        },
+        ...reviewers.map((reviewer) => ({
+          recipient: reviewer._id,
+          type: "driver_application_submitted",
+          title: "Driver application awaiting review",
+          message: "A new driver application is ready for administrator review.",
+          eventKey: `driver-application:${application._id}:review-needed:${reviewer._id}`,
+        })),
+      ]);
 
       return res.status(201).json({
         success: true,
@@ -147,7 +209,19 @@ export const createDriverApplicationController = ({
   },
 });
 
-const controller = createDriverApplicationController();
+const controller = createDriverApplicationController({
+  notifications: notificationService,
+  reviewerRecipients: async (applicantId) =>
+    User.find({
+      role: "superAdmin",
+      isActive: { $ne: false },
+      isEmailVerified: true,
+      _id: { $ne: applicantId },
+    })
+      .select("_id")
+      .lean(),
+});
 
 export const getMyDriverApplication = controller.getMyDriverApplication;
+export const listMyDriverApplications = controller.listMyDriverApplications;
 export const applyForDriver = controller.applyForDriver;
