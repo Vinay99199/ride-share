@@ -103,14 +103,7 @@ const LandingPage = () => (
             <span><b>03</b> Travel together</span>
           </div>
         </div>
-        <a
-          className="landing-photo-credit"
-          href="https://www.pexels.com/photo/photo-of-women-sitting-on-car-3753039/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Illustrative photography · Pexels
-        </a>
+        
       </section>
 
       <div className="landing-content">
