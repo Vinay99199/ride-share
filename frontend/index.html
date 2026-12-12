@@ -4,6 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#111318" />
+    <link
+      rel="icon"
+      type="image/png"
+      href="https://res.cloudinary.com/dqbzv0bgw/image/upload/v1796737356/wanderlust_DEV/smviezygvskusm9blfuz.png"
+      data-light-href="https://res.cloudinary.com/dqbzv0bgw/image/upload/v1796736472/wanderlust_DEV/nhcjbgiitztypbpdtol4.png"
+      data-dark-href="https://res.cloudinary.com/dqbzv0bgw/image/upload/v1796737356/wanderlust_DEV/smviezygvskusm9blfuz.png"
+    />
     <meta
       name="description"
       content="AVONEX — smart, trusted rides for your community."
@@ -35,6 +42,8 @@
         document.documentElement.dataset.themePreference = preference;
         document.querySelector('meta[name="theme-color"]').content =
           resolvedTheme === "dark" ? "#111318" : "#f5f7fa";
+        const favicon = document.querySelector('link[rel~="icon"]');
+        favicon.href = favicon.dataset[`${resolvedTheme}Href`];
       })();
     </script>
     <title>AVONEX — Smart Ride Sharing</title>

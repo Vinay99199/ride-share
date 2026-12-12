@@ -800,10 +800,10 @@ test("Main Admin reassignment invalidates prior activation and revoke removes ac
   assert.equal(securityNotifications[0].type, "account_security");
 });
 
-test("SMTP configuration reports missing credentials without exposing secrets", async () => {
+test("Resend configuration reports missing settings without exposing secrets", async () => {
   const result = await verifySmtpConfiguration(
     { verify: async () => {} },
-    { EMAIL_USER: "", EMAIL_PASS: "" }
+    { RESEND_API_KEY: "", RESEND_FROM_EMAIL: "" }
   );
   assert.equal(result.ready, false);
   assert.equal(Object.hasOwn(result, "credentials"), false);

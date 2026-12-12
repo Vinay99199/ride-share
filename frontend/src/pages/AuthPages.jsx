@@ -4,6 +4,7 @@ import { authApi } from "../api/auth";
 import { errorMessage } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { Button, Field, Notice, PasswordField, SelectField } from "../components/UI";
+import AvonexLogo from "../components/AvonexLogo";
 import { PhotoImage } from "../components/VisualAssets";
 import { useTranslation } from "react-i18next";
 import LanguageSwitcher from "../components/LanguageSwitcher";
@@ -23,8 +24,7 @@ const AuthShell = ({
   <main className="auth-page">
     <div className="auth-story">
       <Link to="/login" className="brand brand-light">
-        <span className="brand-mark">A</span>
-        <span>AVONEX<small>SMART MOBILITY</small></span>
+        <AvonexLogo />
       </Link>
       <div className="auth-story-copy">
         <span className="eyebrow eyebrow-light">MOVE WITH YOUR COMMUNITY</span>
@@ -412,7 +412,7 @@ const OrganizationModePage = () => (
     >
       <div className="role-card-grid" aria-label="Organization options">
         <Link className="role-card" to="/organization/login">
-          <span className="role-card-mark" aria-hidden="true">A</span>
+          <AvonexLogo className="role-card-brand-logo" />
           <strong>Organization Sign In</strong>
           <span>Use your Organization Code and verified official email to receive a login OTP.</span>
           <b aria-hidden="true">→</b>

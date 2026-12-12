@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import AvonexLogo from "../components/AvonexLogo";
 import { EmptyState, Notice, PageHeading, Panel, PhotoHero } from "../components/UI";
 import { useAuth } from "../context/AuthContext";
 
@@ -31,7 +32,7 @@ export const AboutPage = () => (
       note="Illustrative campus photography"
     />
     <Panel className="about-brand-panel">
-      <span className="about-brand-mark" aria-hidden="true">A</span>
+      <AvonexLogo className="about-brand-logo" />
       <div>
         <span className="eyebrow">AVONEX · SMART MOBILITY</span>
         <h2>Make everyday travel a shared effort.</h2>

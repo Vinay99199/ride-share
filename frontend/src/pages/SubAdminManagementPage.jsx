@@ -191,7 +191,7 @@ const SubAdminManagementPage = () => {
           {!canManageSubAdmins && (
             <Panel title="Your permissions">
               {permissions.length ? (
-                <div className="permission-grid">
+                <div className="permission-summary">
                   {permissions.map((permission) => (
                     <Notice key={permission} type="info">{permissionLabels[permission] || permission}</Notice>
                   ))}
@@ -208,7 +208,7 @@ const SubAdminManagementPage = () => {
                   <Field label="Name (optional)" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
                 </div>
                 {!isMainAdmin && <p className="field-note">Sub-Admins may invite only existing members of this organization.</p>}
-                <fieldset className="permission-grid">
+                <fieldset className="sub-admin-permission-grid">
                   <legend>Permissions</legend>
                   {assignablePermissions.map((permission) => (
                     <label className="permission-option" key={permission}>
@@ -233,7 +233,7 @@ const SubAdminManagementPage = () => {
                     <p>{item.user?.email}</p>
                     <Status value={item.status} />
                     {editingPermissions[item._id] ? (
-                      <fieldset className="permission-grid">
+                      <fieldset className="sub-admin-permission-grid">
                         <legend>Edit permissions</legend>
                         {assignablePermissions.map((permission) => (
                           <label className="permission-option" key={permission}>

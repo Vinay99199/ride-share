@@ -101,8 +101,8 @@ export const validateEnvironment = (env = process.env) => {
       throw new Error("FRONTEND_URL must be one of the CLIENT_URL origins");
     }
     const missingEmailSettings = [
-      "EMAIL_USER",
-      "EMAIL_PASS",
+      "RESEND_API_KEY",
+      "RESEND_FROM_EMAIL",
       "ORGANIZATION_CODE_HASH_SECRET",
       "ORGANIZATION_MEMBERSHIP_CODE_HASH_SECRET",
       "MFA_ENCRYPTION_KEY",
@@ -134,20 +134,6 @@ export const validateEnvironment = (env = process.env) => {
     }
     if (!/^[a-f0-9]{64}$/i.test(env.MFA_ENCRYPTION_KEY)) {
       throw new Error("MFA_ENCRYPTION_KEY must be a 32-byte hexadecimal key");
-    }
-    if (
-      env.SMTP_PORT !== undefined &&
-      (!/^\d+$/.test(env.SMTP_PORT) ||
-        Number(env.SMTP_PORT) < 1 ||
-        Number(env.SMTP_PORT) > 65535)
-    ) {
-      throw new Error("SMTP_PORT must be an integer between 1 and 65535");
-    }
-    if (
-      env.SMTP_SECURE !== undefined &&
-      !["true", "false"].includes(env.SMTP_SECURE)
-    ) {
-      throw new Error("SMTP_SECURE must be true or false");
     }
   }
 

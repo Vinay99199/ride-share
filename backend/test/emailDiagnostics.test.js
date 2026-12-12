@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  createResendTransport,
   sendOrganizationEmail,
   sendOtpEmail,
   verifySmtpConfiguration,
@@ -14,116 +15,175 @@ const createLogger = () => {
   };
 };
 
-const createProviderError = (message, extra = {}) =>
-  Object.assign(new Error(message), extra);
+const createResponse = (status, body) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  text: async () => JSON.stringify(body),
+});
 
-test("organization email failure logs SMTP details after redacting sensitive values", async () => {
+const resendEnv = {
+  RESEND_API_KEY: "re_private_test_key",
+  RESEND_FROM_EMAIL: "AVONEX <no-reply@example.com>",
+};
+
+test("Resend sends organization mail through HTTPS with the existing template", async () => {
+  let request;
   const logger = createLogger();
-  const recipient = "organization@example.edu";
-  const sender = "mailer@gmail.com";
-  const password = "gmail-app-password-secret";
+  const transport = createResendTransport({
+    env: resendEnv,
+    fetchImpl: async (url, options) => {
+      request = { url, options };
+      return createResponse(200, { id: "email_123" });
+    },
+  });
+  const message = {
+    to: "organization@example.edu",
+    subject: "Organization approved",
+    heading: "Example <University> is approved",
+    message: "Your organization is ready.",
+    actionText: "Open sign in",
+    actionUrl: "https://avonex.example/organization/login",
+  };
+
+  const info = await sendOrganizationEmail(message, {
+    transport,
+    env: resendEnv,
+    logger,
+  });
+
+  assert.equal(info.id, "email_123");
+  assert.deepEqual(info.accepted, [message.to]);
+  assert.equal(request.url, "https://api.resend.com/emails");
+  assert.equal(request.options.method, "POST");
+  assert.equal(request.options.headers.Authorization, `Bearer ${resendEnv.RESEND_API_KEY}`);
+  const payload = JSON.parse(request.options.body);
+  assert.equal(payload.from, resendEnv.RESEND_FROM_EMAIL);
+  assert.equal(payload.to, message.to);
+  assert.equal(payload.subject, "AVONEX - Organization approved");
+  assert.match(payload.html, /Example &lt;University&gt; is approved/);
+  assert.match(payload.text, /Your organization is ready/);
+  assert.equal(logger.entries.length, 0);
+});
+
+test("Resend preserves the OTP message recipient and content", async () => {
+  let payload;
+  const transport = createResendTransport({
+    env: resendEnv,
+    fetchImpl: async (_url, options) => {
+      payload = JSON.parse(options.body);
+      return createResponse(200, { id: "email_otp_123" });
+    },
+  });
+
+  await sendOtpEmail("user@example.edu", "654321", {
+    transport,
+    env: resendEnv,
+    logger: createLogger(),
+  });
+
+  assert.equal(payload.from, resendEnv.RESEND_FROM_EMAIL);
+  assert.equal(payload.to, "user@example.edu");
+  assert.equal(payload.subject, "AVONEX - Email Verification OTP");
+  assert.equal(payload.text, "Your AVONEX verification OTP is 654321. It expires in 10 minutes.");
+});
+
+test("Resend API failure logs only safe provider diagnostics", async () => {
+  const logger = createLogger();
+  const recipient = "private.organization@example.edu";
   const otp = "123456";
   const organizationCode = "AVX-ORG-SENSITIVE-CODE";
-  const codeHash = "a".repeat(64);
-  const message = `OTP ${otp}; code ${organizationCode}; hash ${codeHash}`;
-  const providerError = createProviderError(
-    `535 authentication failed for ${recipient}; ${message}; password=${password}; ` +
-      `OTP=${otp}; code=${organizationCode}; hash=${codeHash}; ` +
-      `AUTH PLAIN dXNlcjpwYXNzd29yZA==; https://smtp.example/reset?token=hidden`,
-    {
-      code: "EAUTH",
-      responseCode: 535,
-      command: "AUTH PLAIN",
-    }
-  );
+  const transport = createResendTransport({
+    env: resendEnv,
+    fetchImpl: async () =>
+      createResponse(422, {
+        name: "validation_error",
+        message: `Rejected ${recipient}; OTP=${otp}; code=${organizationCode}; key=${resendEnv.RESEND_API_KEY}`,
+      }),
+  });
 
   await assert.rejects(
     sendOrganizationEmail({
       to: recipient,
-      subject: "Organization login",
+      subject: "Login",
       heading: "Verify sign-in",
-      message,
-    }, {
-      transport: { sendMail: async () => { throw providerError; } },
-      fromAddress: `"AVONEX" <${sender}>`,
-      logger,
-      env: { EMAIL_USER: sender, EMAIL_PASS: password },
-    }),
-    providerError
+      message: `OTP ${otp}; code ${organizationCode}`,
+    }, { transport, env: resendEnv, logger }),
+    (error) => error.name === "ResendApiError" && error.statusCode === 422
   );
 
   assert.equal(logger.entries.length, 1);
   assert.equal(logger.entries[0].event, "Organization email failed");
-  assert.equal(logger.entries[0].details.errorName, "Error");
-  assert.equal(logger.entries[0].details.errorCode, "EAUTH");
-  assert.equal(logger.entries[0].details.smtpResponseCode, 535);
-  assert.equal(logger.entries[0].details.command, "AUTH PLAIN");
-  assert.equal(typeof logger.entries[0].details.message, "string");
+  assert.equal(logger.entries[0].details.errorName, "ResendApiError");
+  assert.equal(logger.entries[0].details.providerCode, "validation_error");
+  assert.equal(logger.entries[0].details.httpStatus, 422);
+  assert.equal(logger.entries[0].details.message, "Resend rejected the email request");
   const serializedLog = JSON.stringify(logger.entries);
   for (const sensitiveValue of [
     recipient,
-    sender,
-    password,
     otp,
     organizationCode,
-    codeHash,
-    "dXNlcjpwYXNzd29yZA==",
-    "hidden",
+    resendEnv.RESEND_API_KEY,
+    resendEnv.RESEND_FROM_EMAIL,
   ]) {
     assert.equal(serializedLog.includes(sensitiveValue), false);
   }
 });
 
-test("SMTP verification failure logs a sanitized provider diagnosis", async () => {
+test("Resend connection failures expose only a safe network code", async () => {
   const logger = createLogger();
-  const result = await verifySmtpConfiguration(
-    {
-      verify: async () => {
-        throw createProviderError("Connection timed out for mailer@gmail.com", {
-          code: "ETIMEDOUT",
-          command: "CONN",
-        });
-      },
+  const recipient = "private.user@example.edu";
+  const transport = createResendTransport({
+    env: resendEnv,
+    fetchImpl: async () => {
+      throw Object.assign(
+        new Error(`Socket reset for ${recipient}; key=${resendEnv.RESEND_API_KEY}`),
+        { code: "ECONNRESET" }
+      );
     },
-    { EMAIL_USER: "mailer@gmail.com", EMAIL_PASS: "not-for-logs" },
-    logger
-  );
+  });
 
-  assert.equal(result.ready, false);
-  assert.equal(logger.entries[0].event, "SMTP verification failed");
-  assert.equal(logger.entries[0].details.errorCode, "ETIMEDOUT");
-  assert.equal(logger.entries[0].details.command, "CONN");
-  assert.equal(logger.entries[0].details.smtpResponseCode, null);
-  assert.equal(JSON.stringify(logger.entries).includes("mailer@gmail.com"), false);
-  assert.equal(JSON.stringify(logger.entries).includes("not-for-logs"), false);
-});
-
-test("OTP mail failure redacts both recipient and OTP", async () => {
-  const logger = createLogger();
-  const recipient = "user@example.edu";
-  const otp = "654321";
   await assert.rejects(
-    sendOtpEmail(recipient, otp, {
-      transport: {
-        sendMail: async () => {
-          throw createProviderError(`Rejected ${recipient} OTP ${otp}`, {
-            code: "ECONNECTION",
-            command: "CONN",
-            responseCode: 421,
-          });
-        },
-      },
-      logger,
-      env: { EMAIL_USER: "mailer@gmail.com", EMAIL_PASS: "not-for-logs" },
-    })
+    sendOtpEmail(recipient, "987654", { transport, env: resendEnv, logger }),
+    (error) => error.code === "ECONNRESET"
   );
 
-  assert.equal(logger.entries[0].event, "OTP email failed");
+  assert.equal(logger.entries[0].details.errorName, "Error");
+  assert.equal(logger.entries[0].details.providerCode, "ECONNRESET");
+  assert.equal(logger.entries[0].details.httpStatus, null);
+  assert.equal(logger.entries[0].details.message, "Resend connection failed");
   const serializedLog = JSON.stringify(logger.entries);
   assert.equal(serializedLog.includes(recipient), false);
-  assert.equal(serializedLog.includes(otp), false);
-  assert.equal(serializedLog.includes("not-for-logs"), false);
-  assert.equal(logger.entries[0].details.errorCode, "ECONNECTION");
-  assert.equal(logger.entries[0].details.smtpResponseCode, 421);
-  assert.equal(logger.entries[0].details.command, "CONN");
+  assert.equal(serializedLog.includes("987654"), false);
+  assert.equal(serializedLog.includes(resendEnv.RESEND_API_KEY), false);
+});
+
+test("missing Resend configuration prevents provider requests and logs no credentials", async () => {
+  const logger = createLogger();
+  const env = { RESEND_API_KEY: "", RESEND_FROM_EMAIL: "" };
+  let requestCount = 0;
+  const transport = createResendTransport({
+    env,
+    fetchImpl: async () => {
+      requestCount += 1;
+      return createResponse(200, { id: "unexpected" });
+    },
+  });
+
+  const readiness = await verifySmtpConfiguration(transport, env, logger);
+  assert.equal(readiness.ready, false);
+  assert.equal(readiness.message, "RESEND_API_KEY and RESEND_FROM_EMAIL are required");
+  await assert.rejects(
+    sendOrganizationEmail({
+      to: "organization@example.edu",
+      subject: "Login",
+      heading: "Verify sign-in",
+      message: "Code delivery",
+    }, { transport, env, logger }),
+    (error) => error.code === "RESEND_CONFIGURATION_MISSING"
+  );
+
+  assert.equal(requestCount, 0);
+  assert.equal(logger.entries.length, 1);
+  assert.equal(logger.entries[0].details.providerCode, null);
+  assert.equal(logger.entries[0].details.message, "Resend configuration is missing");
 });

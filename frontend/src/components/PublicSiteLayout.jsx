@@ -1,4 +1,5 @@
 import { Link, Outlet } from "react-router-dom";
+import AvonexLogo from "./AvonexLogo";
 import Footer from "./Footer";
 import ThemeSwitcher from "./ThemeSwitcher";
 
@@ -6,8 +7,7 @@ const PublicSiteLayout = () => (
   <div className="landing-page public-site-shell">
     <header className="landing-header">
       <Link className="landing-brand" to="/" aria-label="AVONEX home">
-        <span className="brand-mark">A</span>
-        <span>AVONEX<small>SMART MOBILITY</small></span>
+        <AvonexLogo />
       </Link>
       <nav className="landing-nav-links" aria-label="Main navigation">
         <Link to="/#how-it-works">How it works</Link>

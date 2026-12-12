@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useTranslation } from "react-i18next";
+import AvonexLogo from "./AvonexLogo";
 import { PhotoImage } from "./VisualAssets";
 import { getFooterConfig } from "../utils/footerNavigation";
 
@@ -82,8 +83,7 @@ const Footer = ({
       <div className={`footer-content ${isPublic ? "footer-content-public" : "footer-content-role"}`}>
         <section className="footer-brand" aria-label={t("common.ui.pages.about")}>
           <Link className="footer-brand-link" to={homeTo} aria-label={`${t("common.ui.footer.home")} AVONEX`}>
-            <span className="footer-brand-mark" aria-hidden="true">A</span>
-            <span>AVONEX</span>
+            <AvonexLogo />
           </Link>
           <strong className="footer-tagline">{t("common.ui.footer.tagline")}</strong>
           <p>{t("common.ui.footer.brandDescription")}</p>

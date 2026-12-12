@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import Footer from "../components/Footer";
+import AvonexLogo from "../components/AvonexLogo";
 import ThemeSwitcher from "../components/ThemeSwitcher";
 import { PhotoImage } from "../components/VisualAssets";
 
@@ -44,8 +45,7 @@ const LandingPage = () => (
   <div className="landing-page">
     <header className="landing-header">
       <Link className="landing-brand" to="/" aria-label="AVONEX home">
-        <span className="brand-mark">A</span>
-        <span>AVONEX<small>SMART MOBILITY</small></span>
+        <AvonexLogo />
       </Link>
       <nav className="landing-nav-links" aria-label="Main navigation">
         <a href="#how-it-works">How it works</a>

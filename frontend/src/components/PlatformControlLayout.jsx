@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Button, initials } from "./UI";
+import AvonexLogo from "./AvonexLogo";
 import { useTranslation } from "react-i18next";
 import ThemeSwitcher from "./ThemeSwitcher";
 import Footer from "./Footer";
@@ -72,8 +73,8 @@ const PlatformControlLayout = () => {
           <span />
         </button>
         <NavLink className="brand" to="/platform-control" aria-label="AVONEX Platform Control">
-          <span className="brand-mark">A</span>
-          <span>AVONEX<small>PLATFORM CONTROL</small></span>
+          <AvonexLogo />
+          <span><small>PLATFORM CONTROL</small></span>
         </NavLink>
         <div className="topbar-right">
           <ThemeSwitcher compact />

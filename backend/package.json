@@ -7,6 +7,7 @@
     "dev": "node src/server.js",
     "start": "node src/server.js",
     "bootstrap:platform-owner": "node scripts/bootstrapPlatformOwner.js",
+    "diagnose:organization-login": "node scripts/diagnoseOrganizationLogin.js",
     "migrate:organization-codes": "node scripts/migrateOrganizationCodes.js",
     "reset:test-data": "node scripts/resetTestData.js",
     "seed:organizations": "node scripts/seedOrganizations.js",
@@ -26,7 +27,6 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.10.4",
-    "nodemailer": "^10.1.1",
     "socket.io": "^4.8.4"
   }
 }

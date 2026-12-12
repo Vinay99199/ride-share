@@ -1,133 +1,240 @@
-import nodemailer from "nodemailer";
-
-const emailAddressPattern = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
-const sensitiveAssignmentPattern =
-  /\b(password|passwd|pass|secret|token|authorization)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;]+)/gi;
-const smtpCommands = new Set([
-  "AUTH",
-  "AUTH LOGIN",
-  "AUTH PLAIN",
-  "AUTH XOAUTH2",
-  "CONNECT",
-  "CONN",
-  "DATA",
-  "EHLO",
-  "HELO",
-  "MAIL FROM",
-  "QUIT",
-  "RCPT TO",
-  "STARTTLS",
-  "VERIFY",
+const resendApiUrl = "https://api.resend.com/emails";
+const safeProviderCodes = new Set([
+  "application_error",
+  "domain_not_verified",
+  "invalid_api_key",
+  "invalid_from_address",
+  "invalid_idempotency_key",
+  "invalid_parameter",
+  "invalid_to_address",
+  "missing_required_field",
+  "not_found",
+  "rate_limit_exceeded",
+  "restricted_api_key",
+  "validation_error",
+]);
+const safeNetworkCodes = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ENOTFOUND",
+  "ETIMEDOUT",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+]);
+const safeErrorNames = new Set([
+  "AbortError",
+  "Error",
+  "ResendApiError",
+  "ResendConfigurationError",
+  "ResendNetworkError",
+  "ResendResponseError",
+  "TimeoutError",
+  "TypeError",
 ]);
 
-const transporter = process.env.SMTP_HOST
-  ? nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT || 587),
-      secure: process.env.SMTP_SECURE === "true",
-      auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS,
-      },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 10000,
-    })
-  : nodemailer.createTransport({
-      service: "gmail",
-      auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS,
-      },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 10000,
-    });
+export const resendFromAddress = (env = process.env) =>
+  env.RESEND_FROM_EMAIL;
 
-export const smtpFromAddress = (env = process.env) =>
-  env.SMTP_FROM || `"AVONEX" <${env.EMAIL_USER}>`;
+export const smtpFromAddress = resendFromAddress;
 
 const sanitizeIdentifier = (value) =>
   typeof value === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,40}$/.test(value)
     ? value
     : null;
 
-const sanitizeCommand = (value) => {
-  if (typeof value !== "string") return null;
-  const command = value.trim().toUpperCase();
-  return smtpCommands.has(command) ? command : null;
-};
-
-const sanitizeErrorMessage = (value, { env, sensitiveValues }) => {
-  if (typeof value !== "string") return null;
-  let message = value;
-  const values = [
-    env.EMAIL_USER,
-    env.EMAIL_PASS,
-    env.SMTP_USER,
-    env.SMTP_USERNAME,
-    env.SMTP_PASS,
-    env.SMTP_PASSWORD,
-    env.SMTP_FROM,
-    ...sensitiveValues,
-  ]
-    .filter((item) => typeof item === "string" && item.length > 0)
-    .sort((left, right) => right.length - left.length);
-
-  for (const sensitiveValue of values) {
-    message = message.split(sensitiveValue).join("[REDACTED]");
+const diagnosticMessage = (error, providerCode, httpStatus) => {
+  if (error?.name === "ResendConfigurationError") {
+    return "Resend configuration is missing";
   }
-
-  return message
-    .replace(/\bhttps?:\/\/[^\s<>"']+/gi, "[REDACTED_URL]")
-    .replace(emailAddressPattern, "[REDACTED_EMAIL]")
-    .replace(/\b\d{6}\b/g, "[REDACTED_OTP]")
-    .replace(/\bAV[A-Z]{1,4}-[A-Z0-9_-]+\b/gi, "[REDACTED_CODE]")
-    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, "[REDACTED_TOKEN]")
-    .replace(/\bAUTH\s+(?:PLAIN|LOGIN|XOAUTH2)\s+\S+/gi, "AUTH [REDACTED]")
-    .replace(sensitiveAssignmentPattern, "$1=[REDACTED]")
-    .slice(0, 500);
+  if (providerCode === "invalid_api_key") return "Resend API key was rejected";
+  if (providerCode === "restricted_api_key") {
+    return "Resend API key lacks permission";
+  }
+  if (httpStatus === 401) return "Resend authentication failed";
+  if (httpStatus === 403) return "Resend API key lacks permission";
+  if (providerCode === "rate_limit_exceeded" || httpStatus === 429) {
+    return "Resend rate limit exceeded";
+  }
+  if (providerCode === "domain_not_verified") {
+    return "Resend sender domain is not verified";
+  }
+  if (providerCode === "validation_error" || httpStatus === 400 || httpStatus === 422) {
+    return "Resend rejected the email request";
+  }
+  if (httpStatus >= 500) return "Resend service error";
+  if (safeNetworkCodes.has(error?.code)) {
+    return error.code === "ETIMEDOUT" ||
+      error.code === "UND_ERR_CONNECT_TIMEOUT" ||
+      error.code === "UND_ERR_HEADERS_TIMEOUT"
+      ? "Resend request timed out"
+      : "Resend connection failed";
+  }
+  return "Email delivery failed";
 };
 
-const logMailFailure = (
-  logger,
-  event,
-  error,
-  { env = process.env, sensitiveValues = [] } = {}
-) => {
+const logMailFailure = (logger, event, error) => {
   if (typeof logger?.error !== "function") return;
-  const responseCode = Number(error?.responseCode);
+  const httpStatus = Number(error?.statusCode);
+  const safeStatus =
+    Number.isInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599
+      ? httpStatus
+      : null;
+  const rawCode = typeof error?.code === "string" ? error.code : "";
+  const providerCode = safeProviderCodes.has(rawCode)
+    ? rawCode
+    : safeNetworkCodes.has(rawCode)
+      ? rawCode
+      : null;
+  const errorName = safeErrorNames.has(error?.name) ? error.name : "UnknownError";
   logger.error(event, {
-    errorName: sanitizeIdentifier(error?.name) || "UnknownError",
-    errorCode: sanitizeIdentifier(error?.code),
-    smtpResponseCode:
-      Number.isInteger(responseCode) && responseCode >= 100 && responseCode <= 599
-        ? responseCode
-        : null,
-    command: sanitizeCommand(error?.command),
-    message: sanitizeErrorMessage(error?.message, { env, sensitiveValues }),
+    errorName,
+    providerCode,
+    httpStatus: safeStatus,
+    message: diagnosticMessage(error, providerCode, safeStatus),
   });
 };
 
+const missingResendConfigurationError = () =>
+  Object.assign(new Error("RESEND_API_KEY and RESEND_FROM_EMAIL are required"), {
+    name: "ResendConfigurationError",
+    code: "RESEND_CONFIGURATION_MISSING",
+  });
+
+const resendApiError = (response, body) => {
+  const rawCode =
+    typeof body?.name === "string"
+      ? body.name
+      : typeof body?.code === "string"
+        ? body.code
+        : "";
+  const providerCode = safeProviderCodes.has(rawCode) ? rawCode : null;
+  const error = new Error(
+    providerCode === "invalid_api_key"
+      ? "Resend API key was rejected"
+      : providerCode === "restricted_api_key"
+        ? "Resend API key lacks permission"
+        : providerCode === "rate_limit_exceeded" || response.status === 429
+          ? "Resend rate limit exceeded"
+          : providerCode === "domain_not_verified"
+            ? "Resend sender domain is not verified"
+            : providerCode === "validation_error" ||
+                response.status === 400 ||
+                response.status === 422
+              ? "Resend rejected the email request"
+              : response.status >= 500
+                ? "Resend service error"
+                : "Resend API request failed"
+  );
+  error.name = "ResendApiError";
+  error.code = providerCode || "RESEND_API_ERROR";
+  error.statusCode = response.status;
+  return error;
+};
+
+const responseBody = async (response) => {
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+export const createResendTransport = ({
+  fetchImpl = globalThis.fetch,
+  env = process.env,
+} = {}) => ({
+  verify: async () => {
+    if (!env.RESEND_API_KEY?.trim() || !env.RESEND_FROM_EMAIL?.trim()) {
+      throw missingResendConfigurationError();
+    }
+  },
+  sendMail: async ({ from, to, subject, html, text }) => {
+    if (!env.RESEND_API_KEY?.trim() || !env.RESEND_FROM_EMAIL?.trim()) {
+      throw missingResendConfigurationError();
+    }
+
+    let response;
+    try {
+      response = await fetchImpl(resendApiUrl, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.RESEND_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ from, to, subject, html, text }),
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (error) {
+      const networkError = new Error(
+        "Resend request failed"
+      );
+      networkError.name = sanitizeIdentifier(error?.name) || "ResendNetworkError";
+      networkError.code =
+        (safeNetworkCodes.has(error?.cause?.code) && error.cause.code) ||
+        (safeNetworkCodes.has(error?.code) && error.code) ||
+        "RESEND_NETWORK_ERROR";
+      throw networkError;
+    }
+
+    let body;
+    try {
+      body = await responseBody(response);
+    } catch (error) {
+      const readError = new Error(
+        "Unable to read Resend response"
+      );
+      readError.name = sanitizeIdentifier(error?.name) || "ResendResponseError";
+      readError.code = "RESEND_RESPONSE_ERROR";
+      throw readError;
+    }
+
+    if (!response.ok) {
+      throw resendApiError(response, body);
+    }
+    if (typeof body?.id !== "string" || !body.id) {
+      throw Object.assign(new Error("Resend returned no email ID"), {
+        name: "ResendResponseError",
+        code: "RESEND_RESPONSE_INVALID",
+        statusCode: response.status,
+      });
+    }
+
+    return {
+      id: body.id,
+      accepted: Array.isArray(to) ? to : [to],
+      rejected: [],
+    };
+  },
+});
+
+const resendTransport = createResendTransport();
+
 export const verifySmtpConfiguration = async (
-  transport = transporter,
+  transport = resendTransport,
   env = process.env,
   logger = console
 ) => {
-  if (!env.EMAIL_USER || !env.EMAIL_PASS) {
-    return { ready: false, message: "EMAIL_USER and EMAIL_PASS are required" };
+  if (!env.RESEND_API_KEY?.trim() || !env.RESEND_FROM_EMAIL?.trim()) {
+    return {
+      ready: false,
+      message: "RESEND_API_KEY and RESEND_FROM_EMAIL are required",
+    };
   }
   try {
     await transport.verify();
-    return { ready: true, message: "SMTP transport verified" };
+    return { ready: true, message: "Resend configuration ready" };
   } catch (error) {
-    logMailFailure(logger, "SMTP verification failed", error, { env });
+    logMailFailure(logger, "Resend configuration verification failed", error);
     return {
       ready: false,
       message:
         error instanceof Error
-          ? `SMTP verification failed: ${error.name}`
-          : "SMTP verification failed",
+          ? `Resend configuration verification failed: ${error.name}`
+          : "Resend configuration verification failed",
     };
   }
 };
@@ -135,11 +242,11 @@ export const verifySmtpConfiguration = async (
 export const sendOtpEmail = async (
   email,
   otp,
-  { transport = transporter, logger = console, env = process.env } = {}
+  { transport = resendTransport, logger = console, env = process.env } = {}
 ) => {
   try {
-    const info = await transport.sendMail({
-      from: smtpFromAddress(env),
+    await transport.sendMail({
+      from: resendFromAddress(env),
       to: email,
       subject: "AVONEX - Email Verification OTP",
       text: `Your AVONEX verification OTP is ${otp}. It expires in 10 minutes.`,
@@ -147,10 +254,7 @@ export const sendOtpEmail = async (
 
     console.log("OTP email sent");
   } catch (error) {
-    logMailFailure(logger, "OTP email failed", error, {
-      env,
-      sensitiveValues: [email, otp],
-    });
+    logMailFailure(logger, "OTP email failed", error);
     throw error;
   }
 };
@@ -163,10 +267,10 @@ export const sendOrganizationEmail = async ({
   actionText,
   actionUrl,
 }, {
-  transport = transporter,
+  transport = resendTransport,
   logger = console,
   env = process.env,
-  fromAddress = smtpFromAddress(env),
+  fromAddress = resendFromAddress(env),
 } = {}) => {
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
@@ -202,16 +306,13 @@ export const sendOrganizationEmail = async ({
       (typeof recipient === "string" ? recipient : recipient?.address)?.toLowerCase() === to.toLowerCase()
     );
     if (!accepted) {
-      throw Object.assign(new Error("SMTP provider did not accept the recipient"), {
+      throw Object.assign(new Error("Email provider did not accept the recipient"), {
         code: "EMAIL_RECIPIENT_REJECTED",
       });
     }
     return info;
   } catch (error) {
-    logMailFailure(logger, "Organization email failed", error, {
-      env,
-      sensitiveValues: [to, subject, heading, message, actionText, actionUrl],
-    });
+    logMailFailure(logger, "Organization email failed", error);
     throw error;
   }
 };

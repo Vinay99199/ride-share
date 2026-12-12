@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth, userId } from "../context/AuthContext";
 import { useSocket } from "../context/SocketContext";
 import Footer from "./Footer";
+import AvonexLogo from "./AvonexLogo";
 import { Button, initials } from "./UI";
 import ThemeSwitcher from "./ThemeSwitcher";
 import LanguageSwitcher from "./LanguageSwitcher";
@@ -205,8 +206,7 @@ export const Layout = () => {
           <span />
         </button>
         <NavLink className="brand" to={user?.role === "superAdmin" ? "/admin/analytics" : ["organizationAdmin", "organizationSubAdmin"].includes(user?.role) ? "/organization/sub-admins" : organizationUser ? "/organization/dashboard" : approvedDriver ? "/driver/dashboard" : user?.role === "driver" ? "/driver-application" : "/app"} aria-label="AVONEX home">
-          <span className="brand-mark">A</span>
-          <span>AVONEX<small>SMART MOBILITY</small></span>
+          <AvonexLogo />
         </NavLink>
         <div className="topbar-right">
           <LanguageSwitcher compact />

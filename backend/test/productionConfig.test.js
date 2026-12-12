@@ -75,8 +75,8 @@ test("startup validates required variables, port, production secret, CORS, and e
     REFRESH_TOKEN_SECRET: "r".repeat(32),
     CLIENT_URL: "https://app.example",
     FRONTEND_URL: "https://app.example",
-    EMAIL_USER: "user@example.com",
-    EMAIL_PASS: "password",
+    RESEND_API_KEY: "re_test_key",
+    RESEND_FROM_EMAIL: "AVONEX <no-reply@example.com>",
     ORGANIZATION_CODE_HASH_SECRET: "o".repeat(32),
     ORGANIZATION_MEMBERSHIP_CODE_HASH_SECRET: "m".repeat(32),
     MFA_ENCRYPTION_KEY: "a".repeat(64),
@@ -127,8 +127,12 @@ test("startup validates required variables, port, production secret, CORS, and e
     /must be separate from other production secrets/
   );
   assert.throws(
-    () => validateEnvironment({ ...production, SMTP_PORT: "70000" }),
-    /SMTP_PORT must be/
+    () => validateEnvironment({ ...production, RESEND_API_KEY: "" }),
+    /Missing required environment variables: RESEND_API_KEY/
+  );
+  assert.throws(
+    () => validateEnvironment({ ...production, RESEND_FROM_EMAIL: "" }),
+    /Missing required environment variables: RESEND_FROM_EMAIL/
   );
   assert.equal(validateEnvironment(production).port, 5000);
   assert.throws(
