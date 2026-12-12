@@ -51,7 +51,15 @@ const query = (resolve) => ({
   },
 });
 
-const createHarness = ({ legacyCode = false, extraOrganizations = [] } = {}) => {
+const createHarness = ({
+  legacyCode = false,
+  extraOrganizations = [],
+  includeOrganization = true,
+  organizationOverrides = {},
+  adminOverrides = {},
+  assignmentMissing = false,
+  emailFailure = false,
+} = {}) => {
   let time = new Date("2026-12-08T00:00:00.000Z");
   let otpCounter = 654321;
   const emails = [];
@@ -70,8 +78,12 @@ const createHarness = ({ legacyCode = false, extraOrganizations = [] } = {}) => 
     adminId,
     isActive: true,
     approvalStatus: "approved",
+    ...organizationOverrides,
   };
-  const organizations = [organization, ...extraOrganizations];
+  const organizations = [
+    ...(includeOrganization ? [organization] : []),
+    ...extraOrganizations,
+  ];
   const admin = {
     _id: adminId,
     name: "Main Admin",
@@ -81,21 +93,25 @@ const createHarness = ({ legacyCode = false, extraOrganizations = [] } = {}) => 
     authVersion: 3,
     isActive: true,
     isEmailVerified: true,
+    ...adminOverrides,
   };
   const controller = createPlatformOrganizationSetupController({
     OrganizationModel: {
       findOne: (filter) => query(() => organizations.find((item) => matches(item, filter)) || null),
+      find: (filter) => query(() => organizations.filter((item) => matches(item, filter))),
     },
     UserModel: {
       findOne: (filter) => query(() => matches(admin, filter) ? admin : null),
     },
     OrganizationAdminModel: {
-      findOne: (filter) => query(() => matches({
-        user: adminId,
-        organization: organizationId,
-        type: "main",
-        status: "active",
-      }, filter) ? { user: adminId, organization: organizationId, type: "main", status: "active" } : null),
+      findOne: (filter) => query(() => !assignmentMissing && matches({
+          user: adminId,
+          organization: organizationId,
+          type: "main",
+          status: "active",
+        }, filter)
+        ? { user: adminId, organization: organizationId, type: "main", status: "active" }
+        : null),
     },
     LoginOtpModel: {
       updateMany: async (filter, update) => {
@@ -123,7 +139,10 @@ const createHarness = ({ legacyCode = false, extraOrganizations = [] } = {}) => 
         if (item) Object.assign(item, update.$set || {});
       },
     },
-    emailSender: async (email) => { emails.push(email); },
+    emailSender: async (email) => {
+      if (emailFailure) throw new Error("SMTP delivery failed");
+      emails.push(email);
+    },
     secret: () => secret,
     loginOtpGenerator: () => String(otpCounter++).padStart(6, "0"),
     tokenGenerator: () => "organization-access-token",
@@ -144,9 +163,9 @@ const createHarness = ({ legacyCode = false, extraOrganizations = [] } = {}) => 
       }),
     },
     logger: {
-      info: (event) => logs.push({ level: "info", event }),
-      warn: (event) => logs.push({ level: "warn", event }),
-      error: (event) => logs.push({ level: "error", event }),
+      info: (event, details) => logs.push({ level: "info", event, details }),
+      warn: (event, details) => logs.push({ level: "warn", event, details }),
+      error: (event, details) => logs.push({ level: "error", event, details }),
     },
   });
   return {
@@ -176,8 +195,12 @@ const verifyOtp = async (controller, challengeId, otp) => {
   return result;
 };
 
+const rejectionReason = (logs) =>
+  logs.find((entry) => entry.event === "organization.auth.challenge_rejected")
+    ?.details?.reasonCode;
+
 test("valid Organization Code and verified official email send OTP only to that email", async () => {
-  const { controller, emails, loginOtps } = createHarness();
+  const { controller, emails, loginOtps, logs } = createHarness();
   const result = await requestLoginOtp(controller);
 
   assert.equal(result.statusCode, 202);
@@ -194,6 +217,18 @@ test("valid Organization Code and verified official email send OTP only to that 
   assert.equal(loginOtps[0].expiresAt.getTime() - loginOtps[0].lastSentAt.getTime(), 5 * 60 * 1000);
   assert.equal(JSON.stringify(result.body).includes("654321"), false);
   assert.equal(JSON.stringify(loginOtps[0]).includes("654321"), false);
+  assert.ok(logs.some((entry) => entry.event === "organization.auth.otp_sent"));
+  assert.equal(logs.some((entry) => entry.event === "organization.auth.challenge_rejected"), false);
+  const serializedLogs = JSON.stringify(logs);
+  for (const sensitiveValue of [
+    "Avx-New-Code",
+    officialEmail,
+    organizationId.toString(),
+    adminId.toString(),
+    "654321",
+  ]) {
+    assert.equal(serializedLogs.includes(sensitiveValue), false);
+  }
 });
 
 test("wrong Organization Code and wrong official email are indistinguishable and send no OTP", async () => {
@@ -207,6 +242,76 @@ test("wrong Organization Code and wrong official email are indistinguishable and
   assert.deepEqual(Object.keys(wrongCode.body).sort(), Object.keys(wrongEmail.body).sort());
   assert.equal(emails.length, 0);
   assert.ok(logs.every((entry) => !JSON.stringify(entry).includes("wrong-code")));
+  assert.equal(rejectionReason(logs.slice(0, 1)), "code_hash_mismatch");
+  assert.equal(rejectionReason(logs.slice(1)), "organization_not_found");
+});
+
+test("organization lookup rejection logs only an allowlisted reason code", async () => {
+  const cases = [
+    [{ includeOrganization: false }, "Avx-New-Code", "organization_not_found"],
+    [{ organizationOverrides: { isActive: false } }, "Avx-New-Code", "organization_inactive"],
+    [{ organizationOverrides: { officialEmailVerifiedAt: undefined } }, "Avx-New-Code", "email_verification_missing"],
+    [{ organizationOverrides: { approvalStatus: "suspended" } }, "Avx-New-Code", "organization_not_found"],
+  ];
+
+  for (const [options, code, expectedReason] of cases) {
+    const { controller, logs, emails } = createHarness(options);
+    const result = await requestLoginOtp(controller, code);
+
+    assert.equal(result.statusCode, 202);
+    assert.equal(result.body.success, true);
+    assert.equal(emails.length, 0);
+    assert.equal(rejectionReason(logs), expectedReason);
+    assert.deepEqual(
+      Object.keys(logs[0].details).sort(),
+      ["reasonCode"]
+    );
+    assert.ok(
+      new Set([
+        "organization_not_found",
+        "admin_missing",
+        "admin_invalid",
+        "main_assignment_missing",
+        "organization_inactive",
+        "email_verification_missing",
+        "code_hash_mismatch",
+      ]).has(rejectionReason(logs))
+    );
+  }
+});
+
+test("missing and invalid Main Admin records log distinct rejection reasons", async () => {
+  const cases = [
+    [{ organizationOverrides: { adminId: undefined } }, "admin_missing"],
+    [{ adminOverrides: { role: "passenger" } }, "admin_invalid"],
+    [{ adminOverrides: { isActive: false } }, "admin_invalid"],
+    [{ adminOverrides: { organization: new mongoose.Types.ObjectId() } }, "admin_invalid"],
+    [{ assignmentMissing: true }, "main_assignment_missing"],
+  ];
+
+  for (const [options, expectedReason] of cases) {
+    const { controller, logs, emails } = createHarness(options);
+    const result = await requestLoginOtp(controller);
+
+    assert.equal(result.statusCode, 202);
+    assert.equal(result.body.success, true);
+    assert.equal(emails.length, 0);
+    assert.equal(rejectionReason(logs), expectedReason);
+  }
+});
+
+test("email delivery failure is logged separately and invalidates the OTP challenge", async () => {
+  const { controller, logs, loginOtps } = createHarness({ emailFailure: true });
+  const result = await requestLoginOtp(controller);
+
+  assert.equal(result.statusCode, 202);
+  assert.equal(result.body.success, true);
+  assert.equal(logs.some((entry) => entry.event === "organization.auth.challenge_rejected"), false);
+  assert.ok(logs.some((entry) =>
+    entry.event === "Organization login OTP delivery failed:"
+  ));
+  assert.equal(loginOtps.length, 1);
+  assert.equal(loginOtps[0].active, false);
 });
 
 test("correct OTP creates a normal Main Admin session scoped to its organization", async () => {

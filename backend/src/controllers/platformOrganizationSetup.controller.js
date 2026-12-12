@@ -811,8 +811,46 @@ export const createPlatformOrganizationSetupController = ({
     });
   };
 
-  const logAuthenticationEvent = (level, event) => {
-    if (typeof logger?.[level] === "function") logger[level](event);
+  const logAuthenticationEvent = (level, event, details) => {
+    if (typeof logger?.[level] === "function") {
+      logger[level](event, ...(details ? [details] : []));
+    }
+  };
+  const logRejectedOrganizationChallenge = (reasonCode) => {
+    logAuthenticationEvent("warn", "organization.auth.challenge_rejected", { reasonCode });
+  };
+  const findOrganizationLookupRejectionReason = async ({ email, codeValues, codeHashes }) => {
+    const candidates = await OrganizationModel.find({ officialEmail: email })
+      .select("isActive approvalStatus officialEmailVerifiedAt organizationCode")
+      .select("+organizationCodeHash +legacyOrganizationCodeHash")
+      .lean();
+    if (!candidates.length) return "organization_not_found";
+
+    const activeCandidates = candidates.filter(({ isActive }) => isActive !== false);
+    if (!activeCandidates.length) return "organization_inactive";
+    const verifiedCandidates = activeCandidates.filter(
+      ({ officialEmailVerifiedAt }) => officialEmailVerifiedAt instanceof Date
+    );
+    if (!verifiedCandidates.length) {
+      return "email_verification_missing";
+    }
+    const approvedCandidates = verifiedCandidates.filter(
+      ({ approvalStatus }) => approvalStatus === "approved"
+    );
+    if (!approvedCandidates.length) return "organization_not_found";
+
+    const codeMatches = approvedCandidates.some((candidate) => {
+      const rawCodeMatches = typeof candidate.organizationCode === "string" &&
+        codeValues.some(
+          (value) => candidate.organizationCode.toUpperCase() === value.toUpperCase()
+        );
+      const hashedCodeMatches = codeHashes.includes(candidate.organizationCodeHash) ||
+        codeHashes.includes(candidate.legacyOrganizationCodeHash);
+      return rawCodeMatches || hashedCodeMatches;
+    });
+    return codeMatches
+      ? "organization_not_found"
+      : "code_hash_mismatch";
   };
   const invalidChallengeResponse = () => ({
     success: true,
@@ -854,22 +892,36 @@ export const createPlatformOrganizationSetupController = ({
           { legacyOrganizationCodeHash: { $in: codeHashes } },
         ],
       }).select("adminId officialEmail name").lean();
-      if (organization?.adminId) {
-        const [admin, assignment] = await Promise.all([
-          UserModel.findOne({
-            _id: organization.adminId,
-            role: "organizationAdmin",
-            isActive: { $ne: false },
-            organization: organization._id,
-          }).select("+authVersion").lean(),
-          OrganizationAdminModel.findOne({
-            user: organization.adminId,
-            organization: organization._id,
-            type: "main",
-            status: "active",
-          }).lean(),
-        ]);
-        if (admin && assignment) {
+      if (!organization) {
+        logRejectedOrganizationChallenge(
+          await findOrganizationLookupRejectionReason({ email, codeValues, codeHashes })
+        );
+      } else if (!organization.adminId) {
+        logRejectedOrganizationChallenge("admin_missing");
+      } else {
+        let admin = null;
+        let assignment = null;
+        if (mongooseInstance.isValidObjectId(organization.adminId)) {
+          [admin, assignment] = await Promise.all([
+            UserModel.findOne({
+              _id: organization.adminId,
+              role: "organizationAdmin",
+              isActive: { $ne: false },
+              organization: organization._id,
+            }).select("+authVersion").lean(),
+            OrganizationAdminModel.findOne({
+              user: organization.adminId,
+              organization: organization._id,
+              type: "main",
+              status: "active",
+            }).lean(),
+          ]);
+        }
+        if (!admin) {
+          logRejectedOrganizationChallenge("admin_invalid");
+        } else if (!assignment) {
+          logRejectedOrganizationChallenge("main_assignment_missing");
+        } else {
           const otp = String(loginOtpGenerator());
           if (!/^\d{6}$/.test(otp)) {
             throw new Error("Organization login OTP generator returned an invalid code");
@@ -915,11 +967,7 @@ export const createPlatformOrganizationSetupController = ({
               error instanceof Error ? error.name : "UnknownError"
             );
           }
-        } else {
-          logAuthenticationEvent("warn", "organization.auth.challenge_rejected");
         }
-      } else {
-        logAuthenticationEvent("warn", "organization.auth.challenge_rejected");
       }
     } catch (error) {
       logger.error(
