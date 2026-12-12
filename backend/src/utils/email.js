@@ -1,5 +1,25 @@
 import nodemailer from "nodemailer";
 
+const emailAddressPattern = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+const sensitiveAssignmentPattern =
+  /\b(password|passwd|pass|secret|token|authorization)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;]+)/gi;
+const smtpCommands = new Set([
+  "AUTH",
+  "AUTH LOGIN",
+  "AUTH PLAIN",
+  "AUTH XOAUTH2",
+  "CONNECT",
+  "CONN",
+  "DATA",
+  "EHLO",
+  "HELO",
+  "MAIL FROM",
+  "QUIT",
+  "RCPT TO",
+  "STARTTLS",
+  "VERIFY",
+]);
+
 const transporter = process.env.SMTP_HOST
   ? nodemailer.createTransport({
       host: process.env.SMTP_HOST,
@@ -24,12 +44,75 @@ const transporter = process.env.SMTP_HOST
       socketTimeout: 10000,
     });
 
-export const smtpFromAddress = () =>
-  process.env.SMTP_FROM || `"AVONEX" <${process.env.EMAIL_USER}>`;
+export const smtpFromAddress = (env = process.env) =>
+  env.SMTP_FROM || `"AVONEX" <${env.EMAIL_USER}>`;
+
+const sanitizeIdentifier = (value) =>
+  typeof value === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,40}$/.test(value)
+    ? value
+    : null;
+
+const sanitizeCommand = (value) => {
+  if (typeof value !== "string") return null;
+  const command = value.trim().toUpperCase();
+  return smtpCommands.has(command) ? command : null;
+};
+
+const sanitizeErrorMessage = (value, { env, sensitiveValues }) => {
+  if (typeof value !== "string") return null;
+  let message = value;
+  const values = [
+    env.EMAIL_USER,
+    env.EMAIL_PASS,
+    env.SMTP_USER,
+    env.SMTP_USERNAME,
+    env.SMTP_PASS,
+    env.SMTP_PASSWORD,
+    env.SMTP_FROM,
+    ...sensitiveValues,
+  ]
+    .filter((item) => typeof item === "string" && item.length > 0)
+    .sort((left, right) => right.length - left.length);
+
+  for (const sensitiveValue of values) {
+    message = message.split(sensitiveValue).join("[REDACTED]");
+  }
+
+  return message
+    .replace(/\bhttps?:\/\/[^\s<>"']+/gi, "[REDACTED_URL]")
+    .replace(emailAddressPattern, "[REDACTED_EMAIL]")
+    .replace(/\b\d{6}\b/g, "[REDACTED_OTP]")
+    .replace(/\bAV[A-Z]{1,4}-[A-Z0-9_-]+\b/gi, "[REDACTED_CODE]")
+    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, "[REDACTED_TOKEN]")
+    .replace(/\bAUTH\s+(?:PLAIN|LOGIN|XOAUTH2)\s+\S+/gi, "AUTH [REDACTED]")
+    .replace(sensitiveAssignmentPattern, "$1=[REDACTED]")
+    .slice(0, 500);
+};
+
+const logMailFailure = (
+  logger,
+  event,
+  error,
+  { env = process.env, sensitiveValues = [] } = {}
+) => {
+  if (typeof logger?.error !== "function") return;
+  const responseCode = Number(error?.responseCode);
+  logger.error(event, {
+    errorName: sanitizeIdentifier(error?.name) || "UnknownError",
+    errorCode: sanitizeIdentifier(error?.code),
+    smtpResponseCode:
+      Number.isInteger(responseCode) && responseCode >= 100 && responseCode <= 599
+        ? responseCode
+        : null,
+    command: sanitizeCommand(error?.command),
+    message: sanitizeErrorMessage(error?.message, { env, sensitiveValues }),
+  });
+};
 
 export const verifySmtpConfiguration = async (
   transport = transporter,
-  env = process.env
+  env = process.env,
+  logger = console
 ) => {
   if (!env.EMAIL_USER || !env.EMAIL_PASS) {
     return { ready: false, message: "EMAIL_USER and EMAIL_PASS are required" };
@@ -38,6 +121,7 @@ export const verifySmtpConfiguration = async (
     await transport.verify();
     return { ready: true, message: "SMTP transport verified" };
   } catch (error) {
+    logMailFailure(logger, "SMTP verification failed", error, { env });
     return {
       ready: false,
       message:
@@ -48,10 +132,14 @@ export const verifySmtpConfiguration = async (
   }
 };
 
-export const sendOtpEmail = async (email, otp) => {
+export const sendOtpEmail = async (
+  email,
+  otp,
+  { transport = transporter, logger = console, env = process.env } = {}
+) => {
   try {
-    const info = await transporter.sendMail({
-      from: smtpFromAddress(),
+    const info = await transport.sendMail({
+      from: smtpFromAddress(env),
       to: email,
       subject: "AVONEX - Email Verification OTP",
       text: `Your AVONEX verification OTP is ${otp}. It expires in 10 minutes.`,
@@ -59,10 +147,10 @@ export const sendOtpEmail = async (email, otp) => {
 
     console.log("OTP email sent");
   } catch (error) {
-    console.error(
-      "OTP email failed:",
-      error instanceof Error ? error.name : "UnknownError"
-    );
+    logMailFailure(logger, "OTP email failed", error, {
+      env,
+      sensitiveValues: [email, otp],
+    });
     throw error;
   }
 };
@@ -74,7 +162,12 @@ export const sendOrganizationEmail = async ({
   message,
   actionText,
   actionUrl,
-}, { transport = transporter, fromAddress = smtpFromAddress() } = {}) => {
+}, {
+  transport = transporter,
+  logger = console,
+  env = process.env,
+  fromAddress = smtpFromAddress(env),
+} = {}) => {
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
     "<": "&lt;",
@@ -115,10 +208,10 @@ export const sendOrganizationEmail = async ({
     }
     return info;
   } catch (error) {
-    console.error(
-      "Organization email failed:",
-      error instanceof Error ? error.name : "UnknownError"
-    );
+    logMailFailure(logger, "Organization email failed", error, {
+      env,
+      sensitiveValues: [to, subject, heading, message, actionText, actionUrl],
+    });
     throw error;
   }
 };
