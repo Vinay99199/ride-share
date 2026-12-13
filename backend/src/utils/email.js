@@ -6,11 +6,13 @@ const safeProviderCodes = new Set([
   "invalid_from_address",
   "invalid_idempotency_key",
   "invalid_parameter",
+  "invalid_permission",
   "invalid_to_address",
   "missing_required_field",
   "not_found",
   "rate_limit_exceeded",
   "restricted_api_key",
+  "suspended_api_key",
   "validation_error",
 ]);
 const safeNetworkCodes = new Set([
@@ -44,26 +46,40 @@ const sanitizeIdentifier = (value) =>
     ? value
     : null;
 
-const diagnosticMessage = (error, providerCode, httpStatus) => {
-  if (error?.name === "ResendConfigurationError") {
-    return "Resend configuration is missing";
-  }
+const resendErrorMessage = (providerCode, httpStatus) => {
   if (providerCode === "invalid_api_key") return "Resend API key was rejected";
-  if (providerCode === "restricted_api_key") {
+  if (["restricted_api_key", "invalid_permission"].includes(providerCode)) {
     return "Resend API key lacks permission";
   }
-  if (httpStatus === 401) return "Resend authentication failed";
-  if (httpStatus === 403) return "Resend API key lacks permission";
+  if (providerCode === "suspended_api_key") return "Resend API key is suspended";
+  if (providerCode === "domain_not_verified") {
+    return "Resend sender domain is not verified";
+  }
   if (providerCode === "rate_limit_exceeded" || httpStatus === 429) {
     return "Resend rate limit exceeded";
   }
-  if (providerCode === "domain_not_verified") {
-    return "Resend sender domain is not verified";
+  if (httpStatus === 403 && providerCode === "validation_error") {
+    return "Resend rejected the sender or recipient; check domain verification and test-mode restrictions";
+  }
+  if (httpStatus === 401) return "Resend authentication failed";
+  if (httpStatus === 403) {
+    return "Resend request forbidden; check API key, sender, and recipient settings";
   }
   if (providerCode === "validation_error" || httpStatus === 400 || httpStatus === 422) {
     return "Resend rejected the email request";
   }
   if (httpStatus >= 500) return "Resend service error";
+  return "Resend API request failed";
+};
+
+const diagnosticMessage = (error, providerCode, httpStatus) => {
+  if (error?.name === "ResendConfigurationError") {
+    return "Resend configuration is missing";
+  }
+  if (safeProviderCodes.has(providerCode)) {
+    return resendErrorMessage(providerCode, httpStatus);
+  }
+  if (httpStatus !== null) return resendErrorMessage(providerCode, httpStatus);
   if (safeNetworkCodes.has(error?.code)) {
     return error.code === "ETIMEDOUT" ||
       error.code === "UND_ERR_CONNECT_TIMEOUT" ||
@@ -110,23 +126,7 @@ const resendApiError = (response, body) => {
         ? body.code
         : "";
   const providerCode = safeProviderCodes.has(rawCode) ? rawCode : null;
-  const error = new Error(
-    providerCode === "invalid_api_key"
-      ? "Resend API key was rejected"
-      : providerCode === "restricted_api_key"
-        ? "Resend API key lacks permission"
-        : providerCode === "rate_limit_exceeded" || response.status === 429
-          ? "Resend rate limit exceeded"
-          : providerCode === "domain_not_verified"
-            ? "Resend sender domain is not verified"
-            : providerCode === "validation_error" ||
-                response.status === 400 ||
-                response.status === 422
-              ? "Resend rejected the email request"
-              : response.status >= 500
-                ? "Resend service error"
-                : "Resend API request failed"
-  );
+  const error = new Error(resendErrorMessage(providerCode, response.status));
   error.name = "ResendApiError";
   error.code = providerCode || "RESEND_API_ERROR";
   error.statusCode = response.status;

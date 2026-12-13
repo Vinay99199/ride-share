@@ -129,6 +129,37 @@ test("Resend API failure logs only safe provider diagnostics", async () => {
   }
 });
 
+test("403 validation errors identify sender or recipient restrictions, not key permissions", async () => {
+  const logger = createLogger();
+  const recipient = "organization@example.edu";
+  const transport = createResendTransport({
+    env: resendEnv,
+    fetchImpl: async () =>
+      createResponse(403, {
+        name: "validation_error",
+        message: `Domain is not verified for ${recipient}`,
+      }),
+  });
+
+  await assert.rejects(
+    sendOrganizationEmail({
+      to: recipient,
+      subject: "Reissue verification",
+      heading: "Verify organization access",
+      message: "Enter the verification code.",
+    }, { transport, env: resendEnv, logger }),
+    (error) =>
+      error.name === "ResendApiError" &&
+      error.code === "validation_error" &&
+      error.statusCode === 403
+  );
+
+  assert.equal(logger.entries[0].details.message,
+    "Resend rejected the sender or recipient; check domain verification and test-mode restrictions");
+  assert.equal(logger.entries[0].details.message.includes("permission"), false);
+  assert.equal(JSON.stringify(logger.entries).includes(recipient), false);
+});
+
 test("Resend connection failures expose only a safe network code", async () => {
   const logger = createLogger();
   const recipient = "private.user@example.edu";
