@@ -102,7 +102,9 @@ export const validateEnvironment = (env = process.env) => {
     }
     const missingEmailSettings = [
       "GMAIL_USER",
-      "GMAIL_APP_PASSWORD",
+      "GOOGLE_CLIENT_ID",
+      "GOOGLE_CLIENT_SECRET",
+      "GOOGLE_REFRESH_TOKEN",
       "ORGANIZATION_CODE_HASH_SECRET",
       "ORGANIZATION_MEMBERSHIP_CODE_HASH_SECRET",
       "MFA_ENCRYPTION_KEY",

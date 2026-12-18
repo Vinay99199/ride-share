@@ -12,7 +12,7 @@ import AdminAuditLog from "../models/AdminAuditLog.js";
 import User from "../models/User.js";
 import {
   sendOrganizationEmail,
-  verifySmtpConfiguration,
+  verifyEmailConfiguration,
 } from "../utils/email.js";
 import generateToken from "../utils/generateToken.js";
 import sessionService, {
@@ -102,7 +102,7 @@ const safeApplication = (application) => ({
   approvalEmailAttempts: application.approvalEmailAttempts || 0,
   approvalEmailSentAt: application.approvalEmailSentAt || null,
   approvalEmailError: application.approvalEmailStatus === "failed"
-    ? "Email delivery failed. Check SMTP settings and retry."
+    ? "Email delivery failed. Check Gmail API settings and retry."
     : null,
   reviewedAt: application.reviewedAt || null,
   statusHistory: application.statusHistory || [],
@@ -120,7 +120,7 @@ export const createOrganizationOnboardingController = ({
   AuditModel = AdminAuditLog,
   UserModel = User,
   emailSender = sendOrganizationEmail,
-  emailVerifier = verifySmtpConfiguration,
+  emailVerifier = verifyEmailConfiguration,
   dnsResolver = dns,
   mongooseInstance = mongoose,
   tokenGenerator = generateToken,
@@ -414,11 +414,11 @@ export const createOrganizationOnboardingController = ({
         verification = await emailVerifier();
       } catch {
         errorCode = "SMTP_NOT_READY";
-        throw new Error("SMTP verification failed");
+        throw new Error("Gmail API verification failed");
       }
       if (!verification?.ready) {
         errorCode = "SMTP_NOT_READY";
-        throw new Error("SMTP transport is not ready");
+        throw new Error("Gmail API is not ready");
       }
 
       const organization = await OrganizationModel.findById(application.organization)
@@ -531,7 +531,7 @@ export const createOrganizationOnboardingController = ({
         emailRetryable: delivery.status !== "sending",
         message: delivery.status === "sending"
           ? "The approval email is already being processed"
-          : "The organization is approved, but the code email could not be sent. Check SMTP configuration and retry.",
+          : "The organization is approved, but the code email could not be sent. Check Gmail API configuration and retry.",
         application: delivery.application ? safeApplication(delivery.application) : undefined,
       });
     }
@@ -729,7 +729,7 @@ export const createOrganizationOnboardingController = ({
           emailRetryable: delivery.status !== "sending",
           message: delivery.status === "sending"
             ? "The organization is approved and its approval email is being processed"
-            : "The organization is approved, but the code email could not be sent. Check SMTP configuration and retry.",
+            : "The organization is approved, but the code email could not be sent. Check Gmail API configuration and retry.",
           application: delivery.application
             ? safeApplication(delivery.application)
             : safeApplication(application),

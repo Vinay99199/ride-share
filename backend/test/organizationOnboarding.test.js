@@ -8,7 +8,7 @@ import {
 } from "../src/controllers/organizationOnboarding.controller.js";
 import {
   sendOrganizationEmail,
-  verifySmtpConfiguration,
+  verifyEmailConfiguration,
 } from "../src/utils/email.js";
 
 process.env.JWT_SECRET ||= "organization-onboarding-test-secret";
@@ -800,10 +800,15 @@ test("Main Admin reassignment invalidates prior activation and revoke removes ac
   assert.equal(securityNotifications[0].type, "account_security");
 });
 
-test("Gmail SMTP configuration reports missing settings without exposing secrets", async () => {
-  const result = await verifySmtpConfiguration(
+test("Gmail API configuration reports missing settings without exposing secrets", async () => {
+  const result = await verifyEmailConfiguration(
     { verify: async () => {} },
-    { GMAIL_USER: "", GMAIL_APP_PASSWORD: "" }
+    {
+      GMAIL_USER: "",
+      GOOGLE_CLIENT_ID: "",
+      GOOGLE_CLIENT_SECRET: "",
+      GOOGLE_REFRESH_TOKEN: "",
+    }
   );
   assert.equal(result.ready, false);
   assert.equal(Object.hasOwn(result, "credentials"), false);

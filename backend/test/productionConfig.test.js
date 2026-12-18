@@ -76,7 +76,9 @@ test("startup validates required variables, port, production secret, CORS, and e
     CLIENT_URL: "https://app.example",
     FRONTEND_URL: "https://app.example",
     GMAIL_USER: "avonex.sender@gmail.com",
-    GMAIL_APP_PASSWORD: "gmail-app-password",
+    GOOGLE_CLIENT_ID: "google-client-id",
+    GOOGLE_CLIENT_SECRET: "google-client-secret",
+    GOOGLE_REFRESH_TOKEN: "google-refresh-token",
     ORGANIZATION_CODE_HASH_SECRET: "o".repeat(32),
     ORGANIZATION_MEMBERSHIP_CODE_HASH_SECRET: "m".repeat(32),
     MFA_ENCRYPTION_KEY: "a".repeat(64),
@@ -131,8 +133,16 @@ test("startup validates required variables, port, production secret, CORS, and e
     /Missing required environment variables: GMAIL_USER/
   );
   assert.throws(
-    () => validateEnvironment({ ...production, GMAIL_APP_PASSWORD: "" }),
-    /Missing required environment variables: GMAIL_APP_PASSWORD/
+    () => validateEnvironment({ ...production, GOOGLE_CLIENT_ID: "" }),
+    /Missing required environment variables: GOOGLE_CLIENT_ID/
+  );
+  assert.throws(
+    () => validateEnvironment({ ...production, GOOGLE_CLIENT_SECRET: "" }),
+    /Missing required environment variables: GOOGLE_CLIENT_SECRET/
+  );
+  assert.throws(
+    () => validateEnvironment({ ...production, GOOGLE_REFRESH_TOKEN: "" }),
+    /Missing required environment variables: GOOGLE_REFRESH_TOKEN/
   );
   assert.equal(validateEnvironment(production).port, 5000);
   assert.throws(
