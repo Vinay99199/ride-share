@@ -6,8 +6,6 @@ import {
   useMemo,
   useState,
 } from "react";
-import { DARK_LOGO_URL, LIGHT_LOGO_URL } from "../utils/branding";
-
 const ThemeContext = createContext(null);
 const THEME_STORAGE_KEY = "avonex_theme";
 const THEME_OPTIONS = ["light", "dark", "system"];
@@ -63,15 +61,6 @@ const ThemeProvider = ({ children }) => {
       "content",
       resolvedTheme === "dark" ? "#111318" : "#f5f7fa"
     );
-
-    let favicon = document.querySelector('link[rel~="icon"]');
-    if (!favicon) {
-      favicon = document.createElement("link");
-      favicon.rel = "icon";
-      favicon.type = "image/png";
-      document.head.appendChild(favicon);
-    }
-    favicon.href = resolvedTheme === "light" ? LIGHT_LOGO_URL : DARK_LOGO_URL;
 
     try {
       localStorage.setItem(THEME_STORAGE_KEY, preference);
