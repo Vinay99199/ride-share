@@ -75,8 +75,8 @@ test("startup validates required variables, port, production secret, CORS, and e
     REFRESH_TOKEN_SECRET: "r".repeat(32),
     CLIENT_URL: "https://app.example",
     FRONTEND_URL: "https://app.example",
-    RESEND_API_KEY: "re_test_key",
-    RESEND_FROM_EMAIL: "AVONEX <no-reply@example.com>",
+    GMAIL_USER: "avonex.sender@gmail.com",
+    GMAIL_APP_PASSWORD: "gmail-app-password",
     ORGANIZATION_CODE_HASH_SECRET: "o".repeat(32),
     ORGANIZATION_MEMBERSHIP_CODE_HASH_SECRET: "m".repeat(32),
     MFA_ENCRYPTION_KEY: "a".repeat(64),
@@ -127,12 +127,12 @@ test("startup validates required variables, port, production secret, CORS, and e
     /must be separate from other production secrets/
   );
   assert.throws(
-    () => validateEnvironment({ ...production, RESEND_API_KEY: "" }),
-    /Missing required environment variables: RESEND_API_KEY/
+    () => validateEnvironment({ ...production, GMAIL_USER: "" }),
+    /Missing required environment variables: GMAIL_USER/
   );
   assert.throws(
-    () => validateEnvironment({ ...production, RESEND_FROM_EMAIL: "" }),
-    /Missing required environment variables: RESEND_FROM_EMAIL/
+    () => validateEnvironment({ ...production, GMAIL_APP_PASSWORD: "" }),
+    /Missing required environment variables: GMAIL_APP_PASSWORD/
   );
   assert.equal(validateEnvironment(production).port, 5000);
   assert.throws(

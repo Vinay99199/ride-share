@@ -1,240 +1,171 @@
-const resendApiUrl = "https://api.resend.com/emails";
-const safeProviderCodes = new Set([
-  "application_error",
-  "domain_not_verified",
-  "invalid_api_key",
-  "invalid_from_address",
-  "invalid_idempotency_key",
-  "invalid_parameter",
-  "invalid_permission",
-  "invalid_to_address",
-  "missing_required_field",
-  "not_found",
-  "rate_limit_exceeded",
-  "restricted_api_key",
-  "suspended_api_key",
-  "validation_error",
-]);
-const safeNetworkCodes = new Set([
+import nodemailer from "nodemailer";
+
+const smtpHost = "smtp.gmail.com";
+const smtpPort = 465;
+const safeSmtpCodes = new Set([
+  "EAUTH",
+  "ECONNECTION",
   "ECONNREFUSED",
   "ECONNRESET",
-  "EHOSTUNREACH",
-  "ENETUNREACH",
+  "EDNS",
+  "EENVELOPE",
+  "EMESSAGE",
   "ENOTFOUND",
   "ETIMEDOUT",
-  "UND_ERR_CONNECT_TIMEOUT",
-  "UND_ERR_HEADERS_TIMEOUT",
+  "ESOCKET",
 ]);
 const safeErrorNames = new Set([
   "AbortError",
   "Error",
-  "ResendApiError",
-  "ResendConfigurationError",
-  "ResendNetworkError",
-  "ResendResponseError",
+  "GmailSmtpError",
+  "SmtpConfigurationError",
   "TimeoutError",
   "TypeError",
 ]);
 
-export const resendFromAddress = (env = process.env) =>
-  env.RESEND_FROM_EMAIL;
-
-export const smtpFromAddress = resendFromAddress;
-
-const sanitizeIdentifier = (value) =>
-  typeof value === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,40}$/.test(value)
-    ? value
-    : null;
-
-const resendErrorMessage = (providerCode, httpStatus) => {
-  if (providerCode === "invalid_api_key") return "Resend API key was rejected";
-  if (["restricted_api_key", "invalid_permission"].includes(providerCode)) {
-    return "Resend API key lacks permission";
-  }
-  if (providerCode === "suspended_api_key") return "Resend API key is suspended";
-  if (providerCode === "domain_not_verified") {
-    return "Resend sender domain is not verified";
-  }
-  if (providerCode === "rate_limit_exceeded" || httpStatus === 429) {
-    return "Resend rate limit exceeded";
-  }
-  if (httpStatus === 403 && providerCode === "validation_error") {
-    return "Resend rejected the sender or recipient; check domain verification and test-mode restrictions";
-  }
-  if (httpStatus === 401) return "Resend authentication failed";
-  if (httpStatus === 403) {
-    return "Resend request forbidden; check API key, sender, and recipient settings";
-  }
-  if (providerCode === "validation_error" || httpStatus === 400 || httpStatus === 422) {
-    return "Resend rejected the email request";
-  }
-  if (httpStatus >= 500) return "Resend service error";
-  return "Resend API request failed";
+export const smtpFromAddress = (env = process.env) => {
+  const user = typeof env.GMAIL_USER === "string" ? env.GMAIL_USER.trim() : "";
+  return user ? `AVONEX <${user}>` : "";
 };
 
-const diagnosticMessage = (error, providerCode, httpStatus) => {
-  if (error?.name === "ResendConfigurationError") {
-    return "Resend configuration is missing";
+const missingSmtpConfigurationError = () =>
+  Object.assign(new Error("GMAIL_USER and GMAIL_APP_PASSWORD are required"), {
+    name: "SmtpConfigurationError",
+    code: "SMTP_CONFIGURATION_MISSING",
+  });
+
+const safeSmtpError = (error) => {
+  if (error?.name === "SmtpConfigurationError") return error;
+
+  const code = safeSmtpCodes.has(error?.code) ? error.code : "SMTP_ERROR";
+  const responseCode =
+    Number.isInteger(error?.responseCode) &&
+    error.responseCode >= 400 &&
+    error.responseCode <= 599
+      ? error.responseCode
+      : null;
+  const safeError = new Error("Gmail SMTP request failed");
+  safeError.name = "GmailSmtpError";
+  safeError.code = code;
+  if (responseCode) safeError.responseCode = responseCode;
+  return safeError;
+};
+
+const diagnosticMessage = (error, providerCode, responseCode) => {
+  if (error?.name === "SmtpConfigurationError") {
+    return "Gmail SMTP configuration is missing";
   }
-  if (safeProviderCodes.has(providerCode)) {
-    return resendErrorMessage(providerCode, httpStatus);
+  if (providerCode === "EAUTH" || [534, 535].includes(responseCode)) {
+    return "Gmail SMTP authentication failed; check the Gmail account and App Password";
   }
-  if (httpStatus !== null) return resendErrorMessage(providerCode, httpStatus);
-  if (safeNetworkCodes.has(error?.code)) {
-    return error.code === "ETIMEDOUT" ||
-      error.code === "UND_ERR_CONNECT_TIMEOUT" ||
-      error.code === "UND_ERR_HEADERS_TIMEOUT"
-      ? "Resend request timed out"
-      : "Resend connection failed";
+  if (
+    ["ECONNECTION", "ECONNREFUSED", "ECONNRESET", "EDNS", "ENOTFOUND", "ETIMEDOUT", "ESOCKET"].includes(
+      providerCode
+    )
+  ) {
+    return "Gmail SMTP connection failed";
   }
-  return "Email delivery failed";
+  if (responseCode !== null) return "Gmail SMTP rejected the email request";
+  return "Gmail SMTP request failed";
 };
 
 const logMailFailure = (logger, event, error) => {
   if (typeof logger?.error !== "function") return;
-  const httpStatus = Number(error?.statusCode);
-  const safeStatus =
-    Number.isInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599
-      ? httpStatus
+  const rawResponseCode = Number(error?.responseCode);
+  const responseCode =
+    Number.isInteger(rawResponseCode) &&
+    rawResponseCode >= 100 &&
+    rawResponseCode <= 599
+      ? rawResponseCode
       : null;
   const rawCode = typeof error?.code === "string" ? error.code : "";
-  const providerCode = safeProviderCodes.has(rawCode)
-    ? rawCode
-    : safeNetworkCodes.has(rawCode)
-      ? rawCode
-      : null;
+  const providerCode = safeSmtpCodes.has(rawCode) ? rawCode : null;
   const errorName = safeErrorNames.has(error?.name) ? error.name : "UnknownError";
   logger.error(event, {
     errorName,
     providerCode,
-    httpStatus: safeStatus,
-    message: diagnosticMessage(error, providerCode, safeStatus),
+    responseCode,
+    message: diagnosticMessage(error, providerCode, responseCode),
   });
 };
 
-const missingResendConfigurationError = () =>
-  Object.assign(new Error("RESEND_API_KEY and RESEND_FROM_EMAIL are required"), {
-    name: "ResendConfigurationError",
-    code: "RESEND_CONFIGURATION_MISSING",
-  });
-
-const resendApiError = (response, body) => {
-  const rawCode =
-    typeof body?.name === "string"
-      ? body.name
-      : typeof body?.code === "string"
-        ? body.code
-        : "";
-  const providerCode = safeProviderCodes.has(rawCode) ? rawCode : null;
-  const error = new Error(resendErrorMessage(providerCode, response.status));
-  error.name = "ResendApiError";
-  error.code = providerCode || "RESEND_API_ERROR";
-  error.statusCode = response.status;
-  return error;
-};
-
-const responseBody = async (response) => {
-  const text = await response.text();
-  if (!text) return null;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-};
-
-export const createResendTransport = ({
-  fetchImpl = globalThis.fetch,
+export const createGmailSmtpTransport = ({
+  createTransport = nodemailer.createTransport,
   env = process.env,
-} = {}) => ({
-  verify: async () => {
-    if (!env.RESEND_API_KEY?.trim() || !env.RESEND_FROM_EMAIL?.trim()) {
-      throw missingResendConfigurationError();
-    }
-  },
-  sendMail: async ({ from, to, subject, html, text }) => {
-    if (!env.RESEND_API_KEY?.trim() || !env.RESEND_FROM_EMAIL?.trim()) {
-      throw missingResendConfigurationError();
-    }
+} = {}) => {
+  const credentials = () => {
+    const user = typeof env.GMAIL_USER === "string" ? env.GMAIL_USER.trim() : "";
+    const password =
+      typeof env.GMAIL_APP_PASSWORD === "string"
+        ? env.GMAIL_APP_PASSWORD.replace(/\s/g, "")
+        : "";
+    if (!user || !password) throw missingSmtpConfigurationError();
+    return { user, password };
+  };
 
-    let response;
-    try {
-      response = await fetchImpl(resendApiUrl, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${env.RESEND_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ from, to, subject, html, text }),
-        signal: AbortSignal.timeout(10_000),
-      });
-    } catch (error) {
-      const networkError = new Error(
-        "Resend request failed"
-      );
-      networkError.name = sanitizeIdentifier(error?.name) || "ResendNetworkError";
-      networkError.code =
-        (safeNetworkCodes.has(error?.cause?.code) && error.cause.code) ||
-        (safeNetworkCodes.has(error?.code) && error.code) ||
-        "RESEND_NETWORK_ERROR";
-      throw networkError;
-    }
-
-    let body;
-    try {
-      body = await responseBody(response);
-    } catch (error) {
-      const readError = new Error(
-        "Unable to read Resend response"
-      );
-      readError.name = sanitizeIdentifier(error?.name) || "ResendResponseError";
-      readError.code = "RESEND_RESPONSE_ERROR";
-      throw readError;
-    }
-
-    if (!response.ok) {
-      throw resendApiError(response, body);
-    }
-    if (typeof body?.id !== "string" || !body.id) {
-      throw Object.assign(new Error("Resend returned no email ID"), {
-        name: "ResendResponseError",
-        code: "RESEND_RESPONSE_INVALID",
-        statusCode: response.status,
-      });
-    }
-
+  const createMailer = () => {
+    const { user, password } = credentials();
     return {
-      id: body.id,
-      accepted: Array.isArray(to) ? to : [to],
-      rejected: [],
+      user,
+      mailer: createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: true,
+        auth: { user, pass: password },
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 30_000,
+      }),
     };
-  },
-});
+  };
 
-const resendTransport = createResendTransport();
+  return {
+    verify: async () => {
+      try {
+        const { mailer } = createMailer();
+        await mailer.verify();
+      } catch (error) {
+        throw safeSmtpError(error);
+      }
+    },
+    sendMail: async (message) => {
+      try {
+        const { user, mailer } = createMailer();
+        return await mailer.sendMail({
+          ...message,
+          from: `AVONEX <${user}>`,
+        });
+      } catch (error) {
+        throw safeSmtpError(error);
+      }
+    },
+  };
+};
+
+const smtpTransport = createGmailSmtpTransport();
 
 export const verifySmtpConfiguration = async (
-  transport = resendTransport,
+  transport = smtpTransport,
   env = process.env,
   logger = console
 ) => {
-  if (!env.RESEND_API_KEY?.trim() || !env.RESEND_FROM_EMAIL?.trim()) {
+  if (!env.GMAIL_USER?.trim() || !env.GMAIL_APP_PASSWORD?.trim()) {
     return {
       ready: false,
-      message: "RESEND_API_KEY and RESEND_FROM_EMAIL are required",
+      message: "GMAIL_USER and GMAIL_APP_PASSWORD are required",
     };
   }
   try {
     await transport.verify();
-    return { ready: true, message: "Resend configuration ready" };
+    return { ready: true, message: "Gmail SMTP configuration ready" };
   } catch (error) {
-    logMailFailure(logger, "Resend configuration verification failed", error);
+    logMailFailure(logger, "Gmail SMTP configuration verification failed", error);
     return {
       ready: false,
       message:
         error instanceof Error
-          ? `Resend configuration verification failed: ${error.name}`
-          : "Resend configuration verification failed",
+          ? `Gmail SMTP configuration verification failed: ${error.name}`
+          : "Gmail SMTP configuration verification failed",
     };
   }
 };
@@ -242,11 +173,11 @@ export const verifySmtpConfiguration = async (
 export const sendOtpEmail = async (
   email,
   otp,
-  { transport = resendTransport, logger = console, env = process.env } = {}
+  { transport = smtpTransport, logger = console, env = process.env } = {}
 ) => {
   try {
     await transport.sendMail({
-      from: resendFromAddress(env),
+      from: smtpFromAddress(env),
       to: email,
       subject: "AVONEX - Email Verification OTP",
       text: `Your AVONEX verification OTP is ${otp}. It expires in 10 minutes.`,
@@ -267,10 +198,9 @@ export const sendOrganizationEmail = async ({
   actionText,
   actionUrl,
 }, {
-  transport = resendTransport,
+  transport = smtpTransport,
   logger = console,
   env = process.env,
-  fromAddress = resendFromAddress(env),
 } = {}) => {
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
@@ -289,7 +219,7 @@ export const sendOrganizationEmail = async ({
   }
   try {
     const info = await transport.sendMail({
-      from: fromAddress,
+      from: smtpFromAddress(env),
       to,
       subject: `AVONEX - ${subject}`,
       html: `

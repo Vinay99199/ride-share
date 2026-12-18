@@ -101,8 +101,8 @@ export const validateEnvironment = (env = process.env) => {
       throw new Error("FRONTEND_URL must be one of the CLIENT_URL origins");
     }
     const missingEmailSettings = [
-      "RESEND_API_KEY",
-      "RESEND_FROM_EMAIL",
+      "GMAIL_USER",
+      "GMAIL_APP_PASSWORD",
       "ORGANIZATION_CODE_HASH_SECRET",
       "ORGANIZATION_MEMBERSHIP_CODE_HASH_SECRET",
       "MFA_ENCRYPTION_KEY",

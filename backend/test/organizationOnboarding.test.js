@@ -800,10 +800,10 @@ test("Main Admin reassignment invalidates prior activation and revoke removes ac
   assert.equal(securityNotifications[0].type, "account_security");
 });
 
-test("Resend configuration reports missing settings without exposing secrets", async () => {
+test("Gmail SMTP configuration reports missing settings without exposing secrets", async () => {
   const result = await verifySmtpConfiguration(
     { verify: async () => {} },
-    { RESEND_API_KEY: "", RESEND_FROM_EMAIL: "" }
+    { GMAIL_USER: "", GMAIL_APP_PASSWORD: "" }
   );
   assert.equal(result.ready, false);
   assert.equal(Object.hasOwn(result, "credentials"), false);
@@ -827,10 +827,10 @@ test("organization approval mail uses the configured sender and requires provide
         return providerResult;
       },
     },
-    fromAddress: '"AVONEX" <admin@example.com>',
+    env: { GMAIL_USER: "admin@gmail.com" },
   });
   assert.equal(sentMessage.to, message.to);
-  assert.equal(sentMessage.from, '"AVONEX" <admin@example.com>');
+  assert.equal(sentMessage.from, "AVONEX <admin@gmail.com>");
   assert.match(sentMessage.html, /Example &lt;University&gt; is approved/);
   assert.match(sentMessage.html, /https:\/\/avonex\.example\/organization\/login/);
 
@@ -839,7 +839,7 @@ test("organization approval mail uses the configured sender and requires provide
       transport: {
         sendMail: async () => ({ accepted: [], rejected: [message.to] }),
       },
-      fromAddress: '"AVONEX" <admin@example.com>',
+      env: { GMAIL_USER: "admin@gmail.com" },
     }),
     (error) => error.code === "EMAIL_RECIPIENT_REJECTED"
   );
