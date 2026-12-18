@@ -152,7 +152,9 @@ const NotificationsPage = () => {
   };
   const open = async (item) => {
     if (!item.isRead) await markRead(item._id);
-    if (item.relatedBooking && ["booking_requested", "booking_cancelled_by_passenger"].includes(item.type)) {
+    if (user?.role === "superAdmin" && (item.relatedBooking || item.relatedRide)) {
+      navigate("/platform-control/monitoring");
+    } else if (item.relatedBooking && ["booking_requested", "booking_cancelled_by_passenger"].includes(item.type)) {
       navigate("/driver/bookings");
     } else if (item.relatedBooking) navigate("/bookings");
     else if (item.relatedRide) navigate(`/rides/${item.relatedRide}`);

@@ -1,14 +1,18 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useSocket } from "../context/SocketContext";
 import { Button, initials } from "./UI";
 import AvonexLogo from "./AvonexLogo";
 import { useTranslation } from "react-i18next";
 import ThemeSwitcher from "./ThemeSwitcher";
 import Footer from "./Footer";
+import SidebarIcon from "./SidebarIcon";
 
 const links = [
+  ["/platform-control/profile", "Profile"],
   ["/platform-control/analytics", "Overview"],
+  ["/platform-control/notifications", "Notifications"],
   ["/platform-control/review-center", "Review Center"],
   ["/platform-control/users", "Users"],
   ["/platform-control/organizations", "Organizations"],
@@ -20,11 +24,11 @@ const links = [
   ["/platform-control/identity", "My Identity"],
   ["/platform-control/audit", "Audit Log"],
   ["/platform-control/settings", "Security & Settings"],
-  ["/platform-control/profile", "Profile"],
 ];
 
 const PlatformControlLayout = () => {
   const { user, logout } = useAuth();
+  const { unreadCount, toast, dismissToast, notificationError } = useSocket();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
@@ -57,6 +61,11 @@ const PlatformControlLayout = () => {
     navigate("/platform-control/login", { replace: true });
   };
 
+  const openNotifications = () => {
+    dismissToast();
+    navigate("/platform-control/notifications");
+  };
+
   return (
     <div className="app-shell platform-control-shell">
       <header className="topbar">
@@ -78,6 +87,18 @@ const PlatformControlLayout = () => {
         </NavLink>
         <div className="topbar-right">
           <ThemeSwitcher compact />
+          <NavLink
+            className="platform-control-notifications"
+            to="/platform-control/notifications"
+            aria-label={`${t("common.nav.notifications")}${unreadCount ? `, ${unreadCount} ${t("common.ui.options.unread")}` : ""}`}
+            title={t("common.nav.notifications")}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+              <path d="M10 21h4" />
+            </svg>
+            {unreadCount > 0 && <span aria-hidden="true">{unreadCount > 99 ? "99+" : unreadCount}</span>}
+          </NavLink>
           <NavLink
             className="topbar-user platform-control-user"
             to="/platform-control/profile"
@@ -111,9 +132,15 @@ const PlatformControlLayout = () => {
                 to={to}
                 end={to === "/platform-control"}
                 onClick={() => setMobileNavOpen(false)}
-                className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+                className={({ isActive }) => `nav-link ${isActive ? "active" : ""} ${to === "/platform-control/profile" ? "nav-link-profile" : ""}`}
               >
+                <SidebarIcon to={to} />
                 <span>{label}</span>
+                {to === "/platform-control/notifications" && unreadCount > 0 && (
+                  <span className="nav-count" aria-hidden="true">
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </span>
+                )}
               </NavLink>
             ))}
           </nav>
@@ -122,10 +149,31 @@ const PlatformControlLayout = () => {
           </div>
         </aside>
         <main className="app-main">
+          {notificationError && (
+            <div className="realtime-banner" role="status">
+              Notification status could not be refreshed: {notificationError}
+            </div>
+          )}
           <Outlet />
         </main>
       </div>
       <Footer variant="platformOwner" />
+      {toast && (
+        <button className="toast-card" onClick={openNotifications} type="button">
+          <span className="toast-kicker">{t("common.ui.labels.newNotification")}</span>
+          <strong>{toast.title}</strong>
+          <span>{toast.message}</span>
+          <span
+            className="toast-close"
+            onClick={(event) => {
+              event.stopPropagation();
+              dismissToast();
+            }}
+          >
+            ×
+          </span>
+        </button>
+      )}
     </div>
   );
 };

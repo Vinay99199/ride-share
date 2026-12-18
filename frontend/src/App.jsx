@@ -143,6 +143,7 @@ const AppRoutes = () => {
           <Route path="/platform-control/review-center" element={<AdminPage />} />
           <Route path="/platform-control/identity" element={<PlatformOwnerIdentityPage />} />
           <Route path="/platform-control/organization-setup" element={<PlatformOwnerOrganizationSetupPage />} />
+          <Route path="/platform-control/notifications" element={<NotificationsPage />} />
           <Route path="/platform-control/profile" element={<ProfilePage />} />
           <Route path="/platform-control/settings" element={<SettingsPage />} />
           <Route path="/platform-control/:section" element={<AdminDataPage />} />

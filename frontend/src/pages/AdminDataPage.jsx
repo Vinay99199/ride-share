@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { adminApi } from "../api/admin";
 import { errorMessage } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -12,6 +12,7 @@ import {
   Notice,
   PageHeading,
   Panel,
+  PhotoHero,
   SelectField,
   Spinner,
   Status,
@@ -27,6 +28,54 @@ const pageTitles = {
   reports: "Reports and ratings",
   analytics: "Platform analytics",
   audit: "Administration audit log",
+};
+
+const platformMetrics = {
+  totalUsers: {
+    label: "Community members",
+    detail: "Registered across the platform",
+    mark: "US",
+  },
+  verifiedUsers: {
+    label: "Verified members",
+    detail: "Identity checks completed",
+    mark: "ID",
+  },
+  driverApplications: {
+    label: "Driver applications",
+    detail: "Applications received",
+    mark: "DR",
+  },
+  identityVerifications: {
+    label: "Identity checks",
+    detail: "Checks submitted",
+    mark: "ID",
+  },
+  organizations: {
+    label: "Organizations",
+    detail: "Partner communities",
+    mark: "OR",
+  },
+  rides: {
+    label: "Rides",
+    detail: "Published on AVONEX",
+    mark: "RD",
+  },
+  bookings: {
+    label: "Bookings",
+    detail: "Ride reservations",
+    mark: "BK",
+  },
+  ratings: {
+    label: "Ratings",
+    detail: "Community feedback",
+    mark: "RT",
+  },
+  averageRating: {
+    label: "Average rating",
+    detail: "Out of 5",
+    mark: "5",
+  },
 };
 
 const emptyOrganization = {
@@ -562,11 +611,31 @@ const AdminDataPage = () => {
 
   return (
     <div className="page">
-      <PageHeading
-        eyebrow="AUTHORIZED ADMINISTRATION"
-        title={pageTitles[section]}
-        description={`${user?.role === "superAdmin" ? "Platform-wide" : "Organization-scoped"} data · signed in as ${user?.role}.`}
-      />
+      {section === "analytics" ? (
+        <PhotoHero
+          image="passengerJourney"
+          className="platform-owner-analytics-hero"
+          eyebrow="AVONEX PLATFORM · OWNER OVERVIEW"
+          title="Every journey, in one view."
+          description="Monitor community growth, mobility activity, and partner organizations from one clear workspace."
+          action={
+            <div className="platform-owner-hero-actions">
+              <Link className="button button-primary" to="/platform-control/review-center">
+                Open review center
+              </Link>
+              <Link className="button button-light" to="/platform-control/notifications">
+                View notifications
+              </Link>
+            </div>
+          }
+        />
+      ) : (
+        <PageHeading
+          eyebrow="AUTHORIZED ADMINISTRATION"
+          title={pageTitles[section]}
+          description={`${user?.role === "superAdmin" ? "Platform-wide" : "Organization-scoped"} data · signed in as ${user?.role}.`}
+        />
+      )}
       {error && <Notice>{error}</Notice>}
       {success && <Notice type="success">{success}</Notice>}
       {loading ? <Spinner label="Loading authorized admin data..." /> : (
@@ -1184,12 +1253,32 @@ const AdminDataPage = () => {
 
           {section === "analytics" && (
             <>
-              <div className="stat-grid">
-                {Object.entries(data?.dashboard || {}).map(([label, value]) => (
-                  <Panel key={label} className="stat-card"><span>{label.replaceAll(/([A-Z])/g, " $1")}</span><strong>{typeof value === "number" ? value.toLocaleString() : value}</strong></Panel>
-                ))}
+              <div className="stat-grid platform-owner-stat-grid">
+                {Object.entries(data?.dashboard || {}).map(([key, value]) => {
+                  const metric = platformMetrics[key] || {
+                    label: key.replaceAll(/([A-Z])/g, " $1"),
+                    detail: "Platform total",
+                    mark: "AV",
+                  };
+                  const formattedValue = typeof value === "number"
+                    ? key === "averageRating"
+                      ? value.toFixed(2)
+                      : value.toLocaleString()
+                    : value;
+
+                  return (
+                    <Panel key={key} className="stat-card platform-owner-stat-card">
+                      <div className="platform-owner-stat-heading">
+                        <span className="platform-owner-stat-label">{metric.label}</span>
+                        <span className="platform-owner-stat-mark" aria-hidden="true">{metric.mark}</span>
+                      </div>
+                      <strong>{formattedValue}</strong>
+                      <small>{metric.detail}</small>
+                    </Panel>
+                  );
+                })}
               </div>
-              <div className="admin-data-grid">
+              <div className="admin-analytics-grid platform-owner-analytics-grid">
                 <TrendPanel
                   title="Registration trends"
                   records={data?.analytics?.registrationTrends}
