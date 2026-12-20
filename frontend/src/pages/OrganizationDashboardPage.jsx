@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { organizationDashboardApi } from "../api/organizationDashboard";
 import { organizationAdminsApi } from "../api/organizationAdmins";
 import { errorMessage } from "../api/client";
@@ -455,14 +455,6 @@ const OrganizationDashboardPage = () => {
 
   return (
     <div className="organization-dashboard-workspace">
-      <aside className="organization-dashboard-sidebar" aria-label="Organization dashboard navigation">
-        {visibleLinks.map(([key, label]) => (
-          <Link key={key} className={section === key ? "active" : ""} to={`/organization/dashboard/${key}`}>
-            {label}
-          </Link>
-        ))}
-      </aside>
-
       <main className="organization-dashboard-main">
         {section === "overview" && overview ? (
           <PhotoHero

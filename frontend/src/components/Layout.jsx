@@ -57,7 +57,7 @@ export const Layout = () => {
           { to: "/organization/dashboard/reviews", label: "Reviews", mark: "RV", permission: "reviews.view" },
           { to: "/organization/sub-admins", label: "Sub-Admins", mark: "SA", permission: "subAdmins.manage" },
           { to: "/organization/dashboard/analytics", label: "Analytics", mark: "AN", permission: "reports.view" },
-          { to: "/organization/dashboard/settings", label: "Settings", mark: "ST", permission: "organization.settings.view" },
+          { to: "/organization/dashboard/settings", label: "Organization Settings", mark: "ST", permission: "organization.settings.view" },
           { to: "/organization/dashboard/audit", label: "Audit Logs", mark: "AL", permission: "audit.view" },
         { to: "/notifications", label: t("common.nav.notifications"), mark: "07" },
         { to: "/settings", label: t("common.nav.settings"), mark: "ST" },

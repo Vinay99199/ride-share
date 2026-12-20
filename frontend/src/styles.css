@@ -687,10 +687,7 @@ small { font-size: 0.79rem; }
 .sub-admin-permission-grid legend { grid-column: 1 / -1; padding: 0 6px; color: var(--color-text); font-size: .95rem; font-weight: 700; }
 .permission-option { display: flex; min-height: 44px; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface-subtle); color: var(--color-text-secondary); cursor: pointer; font-size: .9rem; line-height: 1.45; }
 .permission-option input { width: 18px; height: 18px; flex: 0 0 18px; margin: 1px 0 0; accent-color: var(--color-accent); }
-.organization-dashboard-workspace { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; min-height: calc(100vh - 150px); }
-.organization-dashboard-sidebar { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); height: fit-content; position: sticky; top: 90px; }
-.organization-dashboard-sidebar a { display: flex; min-height: 44px; align-items: center; padding: 10px 12px; border-radius: 8px; color: var(--color-text-secondary); text-decoration: none; font-size: .78rem; font-weight: 700; }
-.organization-dashboard-sidebar a.active, .organization-dashboard-sidebar a:hover { background: var(--color-accent-soft); color: var(--color-accent); }
+.organization-dashboard-workspace { display: grid; grid-template-columns: minmax(0, 1fr); min-height: calc(100vh - 150px); }
 .organization-dashboard-main { min-width: 0; display: grid; gap: 18px; align-content: start; }
 .analytics-filter-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .analytics-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
@@ -701,8 +698,6 @@ small { font-size: 0.79rem; }
 .admin-role-editor textarea { width: 100%; min-height: 55px; padding: 8px; border: 1px solid #dfe5dd; border-radius: 6px; resize: vertical; font-size: .7rem; }
 @media (max-width: 760px) {
   .organization-dashboard-grid { grid-template-columns: 1fr; }
-  .organization-dashboard-workspace { grid-template-columns: 1fr; }
-  .organization-dashboard-sidebar { position: static; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .analytics-filter-grid, .analytics-chart-grid { grid-template-columns: 1fr; }
 }
 
