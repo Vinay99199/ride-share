@@ -21,7 +21,9 @@ const readThemePreference = () => {
     const savedPreference = localStorage.getItem(THEME_STORAGE_KEY);
     return THEME_OPTIONS.includes(savedPreference) ? savedPreference : "dark";
   } catch (error) {
-    console.warn("Could not read the saved AVONEX theme preference.", error);
+    if (import.meta.env.DEV) {
+      console.warn("Could not read the saved AVONEX theme preference.", error);
+    }
     return "dark";
   }
 };
@@ -65,7 +67,9 @@ const ThemeProvider = ({ children }) => {
     try {
       localStorage.setItem(THEME_STORAGE_KEY, preference);
     } catch (error) {
-      console.warn("Could not save the AVONEX theme preference.", error);
+      if (import.meta.env.DEV) {
+        console.warn("Could not save the AVONEX theme preference.", error);
+      }
     }
   }, [preference, resolvedTheme]);
 

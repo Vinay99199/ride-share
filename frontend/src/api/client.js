@@ -4,6 +4,8 @@ import {
   retryAfterRefresh,
 } from "./sessionRefresh";
 
+export const SESSION_REQUEST_TIMEOUT_MS = 60_000;
+
 const TOKEN_KEY = "avonex_token";
 let unauthorizedEventSent = false;
 
@@ -48,7 +50,7 @@ export const api = axios.create({
 
 const refreshApi = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api",
-  timeout: 15000,
+  timeout: SESSION_REQUEST_TIMEOUT_MS,
   withCredentials: true,
 });
 
