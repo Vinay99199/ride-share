@@ -3048,26 +3048,6 @@ body {
 .image-upload-progress { display: grid; gap: 7px; color: var(--color-text-secondary); font-size: .75rem; }
 .image-upload-progress progress { width: 100%; height: 8px; accent-color: var(--color-accent); }
 .organization-logo-management { margin-bottom: 20px; }
-.sidebar-organization-brand {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 9px;
-  margin: 0 8px 14px;
-  padding: 8px;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: .73rem;
-  font-weight: 700;
-}
-.sidebar-organization-brand > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sidebar-organization-brand .organization-logo { width: 32px; height: 32px; }
 
 @media (max-width: 600px) {
   .image-management-actions { align-items: stretch; }

@@ -9,9 +9,8 @@ import ThemeSwitcher from "./ThemeSwitcher";
 import LanguageSwitcher from "./LanguageSwitcher";
 import { useTranslation } from "react-i18next";
 import { organizationAdminsApi } from "../api/organizationAdmins";
-import { organizationsApi } from "../api/organizations";
 import SidebarIcon from "./SidebarIcon";
-import { OrganizationLogo, UserAvatar } from "./VisualAssets";
+import { UserAvatar } from "./VisualAssets";
 
 export const Layout = () => {
   const { t } = useTranslation();
@@ -21,9 +20,9 @@ export const Layout = () => {
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [organizationPermissions, setOrganizationPermissions] = useState([]);
-  const [organizationBrand, setOrganizationBrand] = useState(null);
   const adminUser = ["organizationAdmin", "organizationSubAdmin", "superAdmin"].includes(user?.role);
   const organizationUser = user?.role === "organization";
+  const organizationWorkspace = ["organization", "organizationAdmin", "organizationSubAdmin"].includes(user?.role);
   const hideFooter =
     location.pathname === "/live-tracking" ||
     location.pathname.endsWith("/tracking");
@@ -162,33 +161,6 @@ export const Layout = () => {
   }, [user?.role]);
 
   useEffect(() => {
-    if (!["organization", "organizationAdmin", "organizationSubAdmin"].includes(user?.role)) {
-      setOrganizationBrand(null);
-      return undefined;
-    }
-    let active = true;
-    organizationsApi.mine()
-      .then((result) => {
-        if (active) {
-          setOrganizationBrand(result.organization || result.organizations?.[0] || null);
-        }
-      })
-      .catch(() => {
-        if (active) setOrganizationBrand(null);
-      });
-    const updateLogo = (event) => {
-      setOrganizationBrand((current) =>
-        current ? { ...current, logoUrl: event.detail?.logoUrl || "" } : current
-      );
-    };
-    window.addEventListener("avonex:organization-logo-updated", updateLogo);
-    return () => {
-      active = false;
-      window.removeEventListener("avonex:organization-logo-updated", updateLogo);
-    };
-  }, [user?.role, user?.organization]);
-
-  useEffect(() => {
     if (!mobileNavOpen) return undefined;
     const closeOnEscape = (event) => {
       if (event.key === "Escape") setMobileNavOpen(false);
@@ -286,37 +258,29 @@ export const Layout = () => {
       <div className="app-body">
         <aside className={`sidebar ${mobileNavOpen ? "mobile-nav-open" : ""}`}>
           <div className="workspace-label">{workspaceLabel}</div>
-          {organizationBrand && (
-            <div className="sidebar-organization-brand" title={organizationBrand.name}>
-              <OrganizationLogo
-                imageUrl={organizationBrand.logoUrl}
-                name={organizationBrand.name}
-                shortName={organizationBrand.shortName}
-              />
-              <span>{organizationBrand.name}</span>
-            </div>
+          {!organizationWorkspace && (
+            <NavLink
+              className="sidebar-profile"
+              to="/profile"
+              onClick={() => setMobileNavOpen(false)}
+              aria-label={`Profile for ${user?.name || "user"}`}
+            >
+              <UserAvatar imageUrl={user?.profileImageUrl} name={user?.name} />
+              <span className="sidebar-profile-copy">
+                <strong>{user?.name || "Account"}</strong>
+                <small>{user?.email || t("common.ui.labels.signedInAccount")}</small>
+              </span>
+              <span className="sidebar-account-status">
+                {user?.isActive === false
+                  ? t("common.ui.labels.inactive")
+                  : t("common.ui.labels.profile")}
+                {" · "}
+                {user?.isEmailVerified
+                  ? t("common.ui.labels.emailVerified")
+                  : t("common.ui.labels.emailPending")}
+              </span>
+            </NavLink>
           )}
-          <NavLink
-            className="sidebar-profile"
-            to="/profile"
-            onClick={() => setMobileNavOpen(false)}
-            aria-label={`Profile for ${user?.name || "user"}`}
-          >
-            <UserAvatar imageUrl={user?.profileImageUrl} name={user?.name} />
-            <span className="sidebar-profile-copy">
-              <strong>{user?.name || "Account"}</strong>
-              <small>{user?.email || t("common.ui.labels.signedInAccount")}</small>
-            </span>
-            <span className="sidebar-account-status">
-              {user?.isActive === false
-                ? t("common.ui.labels.inactive")
-                : t("common.ui.labels.profile")}
-              {" · "}
-              {user?.isEmailVerified
-                ? t("common.ui.labels.emailVerified")
-                : t("common.ui.labels.emailPending")}
-            </span>
-          </NavLink>
           <nav id="primary-navigation" aria-label={t("common.ui.labels.mainNavigation")}>
             {visibleLinks.map(({ to, label }) => (
               <NavLink
@@ -326,7 +290,15 @@ export const Layout = () => {
                 onClick={() => setMobileNavOpen(false)}
                 className={({ isActive }) => `nav-link ${isActive ? "active" : ""} ${to === "/profile" ? "nav-link-profile" : ""}`}
               >
-                <SidebarIcon to={to} />
+                {organizationWorkspace && to === "/profile" ? (
+                  <UserAvatar
+                    imageUrl={user?.profileImageUrl}
+                    name={user?.name}
+                    size="small"
+                  />
+                ) : (
+                  <SidebarIcon to={to} />
+                )}
                 <span>{label}</span>
                 {to === "/notifications" && unreadCount > 0 && (
                   <span className="nav-count">{unreadCount > 99 ? "99+" : unreadCount}</span>
