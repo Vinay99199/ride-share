@@ -23,6 +23,8 @@ export const Layout = () => {
   const adminUser = ["organizationAdmin", "organizationSubAdmin", "superAdmin"].includes(user?.role);
   const organizationUser = user?.role === "organization";
   const organizationWorkspace = ["organization", "organizationAdmin", "organizationSubAdmin"].includes(user?.role);
+  const showProfileAvatarInNavigation =
+    organizationWorkspace || ["driver", "passenger", "user"].includes(user?.role);
   const hideFooter =
     location.pathname === "/live-tracking" ||
     location.pathname.endsWith("/tracking");
@@ -258,7 +260,7 @@ export const Layout = () => {
       <div className="app-body">
         <aside className={`sidebar ${mobileNavOpen ? "mobile-nav-open" : ""}`}>
           <div className="workspace-label">{workspaceLabel}</div>
-          {!organizationWorkspace && (
+          {!showProfileAvatarInNavigation && (
             <NavLink
               className="sidebar-profile"
               to="/profile"
@@ -290,7 +292,7 @@ export const Layout = () => {
                 onClick={() => setMobileNavOpen(false)}
                 className={({ isActive }) => `nav-link ${isActive ? "active" : ""} ${to === "/profile" ? "nav-link-profile" : ""}`}
               >
-                {organizationWorkspace && to === "/profile" ? (
+                {showProfileAvatarInNavigation && to === "/profile" ? (
                   <UserAvatar
                     imageUrl={user?.profileImageUrl}
                     name={user?.name}
