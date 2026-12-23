@@ -129,8 +129,12 @@ test("Gmail API preserves OTP recipient and message content", async () => {
   const raw = Buffer.from(sendBody.raw, "base64url").toString("utf8");
   assert.match(raw, /To: user@gmail\.com/);
   assert.match(raw, /Subject: AVONEX - Email Verification OTP/);
+  assert.match(raw, /Content-Type: text\/plain; charset="UTF-8"/);
+  assert.doesNotMatch(raw, /multipart\/alternative|Content-Type: text\/html/);
+  const bodyStart = raw.indexOf("\r\n\r\n");
+  assert.notEqual(bodyStart, -1);
   assert.match(
-    decodeMimePart(raw, "plain"),
+    Buffer.from(raw.slice(bodyStart + 4).replace(/\s/g, ""), "base64").toString("utf8"),
     /Your AVONEX verification OTP is 654321\. It expires in 10 minutes\./
   );
 });

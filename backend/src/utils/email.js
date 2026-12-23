@@ -195,27 +195,41 @@ const wrapBase64 = (value) => value.match(/.{1,76}/g)?.join("\r\n") || "";
 const encodeRawMessage = ({ from, to, subject, text, html }) => {
   const sender = validateAddress(from, "Sender");
   const recipient = validateAddress(to, "Recipient");
-  const boundary = `avonex_${randomUUID()}`;
+  const textContent = String(text || "");
+  const htmlContent = String(html || "");
   const parts = [
     `From: AVONEX <${sender}>`,
     `To: ${recipient}`,
     `Subject: ${encodeHeader(subject)}`,
     "MIME-Version: 1.0",
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
-    "",
-    `--${boundary}`,
-    'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
-    "",
-    wrapBase64(Buffer.from(String(text || ""), "utf8").toString("base64")),
-    `--${boundary}`,
-    'Content-Type: text/html; charset="UTF-8"',
-    "Content-Transfer-Encoding: base64",
-    "",
-    wrapBase64(Buffer.from(String(html || ""), "utf8").toString("base64")),
-    `--${boundary}--`,
-    "",
   ];
+  if (!htmlContent) {
+    parts.push(
+      'Content-Type: text/plain; charset="UTF-8"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      wrapBase64(Buffer.from(textContent, "utf8").toString("base64")),
+      ""
+    );
+  } else {
+    const boundary = `avonex_${randomUUID()}`;
+    parts.push(
+      `Content-Type: multipart/alternative; boundary="${boundary}"`,
+      "",
+      `--${boundary}`,
+      'Content-Type: text/plain; charset="UTF-8"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      wrapBase64(Buffer.from(textContent, "utf8").toString("base64")),
+      `--${boundary}`,
+      'Content-Type: text/html; charset="UTF-8"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      wrapBase64(Buffer.from(htmlContent, "utf8").toString("base64")),
+      `--${boundary}--`,
+      ""
+    );
+  }
   return Buffer.from(parts.join("\r\n"), "utf8").toString("base64url");
 };
 
