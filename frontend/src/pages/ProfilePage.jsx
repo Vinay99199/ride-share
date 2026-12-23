@@ -21,10 +21,12 @@ import {
   Status,
 } from "../components/UI";
 import { OrganizationLogo, UserAvatar } from "../components/VisualAssets";
+import ImageManagementPanel from "../components/ImageManagementPanel";
 import { useAuth, userId } from "../context/AuthContext";
 
 const ProfilePage = () => {
   const { user, installSession, updateUser } = useAuth();
+  const profileUserId = userId(user);
   const [summary, setSummary] = useState(null);
   const [reviews, setReviews] = useState([]);
   const [organizations, setOrganizations] = useState([]);
@@ -75,7 +77,7 @@ const ProfilePage = () => {
     setLoading(true);
     setLoadError("");
     Promise.allSettled([
-      ratingsApi.forUser(userId(user)),
+      ratingsApi.forUser(profileUserId),
       organizationsApi.mine(),
       authApi.emailChangeStatus(),
     ])
@@ -83,7 +85,7 @@ const ProfilePage = () => {
         if (!active) return;
         const failures = [];
         if (ratingsResult.status === "fulfilled") {
-          setSummary({ ...user, ...ratingsResult.value });
+          setSummary(ratingsResult.value);
           setReviews(ratingsResult.value.reviews || []);
         } else {
           failures.push(errorMessage(ratingsResult.reason));
@@ -109,7 +111,7 @@ const ProfilePage = () => {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [user]);
+  }, [profileUserId]);
 
   const saveProfile = async (event) => {
     event.preventDefault();
@@ -189,9 +191,20 @@ const ProfilePage = () => {
       {loading ? <Spinner label="Loading your profile..." /> : (
         <div className="profile-workspace">
           <div className="content-grid profile-grid">
+            <Panel title="Profile photo" className="profile-photo-panel">
+              <ImageManagementPanel
+                kind="profile"
+                imageUrl={user?.profileImageUrl}
+                name={user?.name}
+                onSaved={(profileImageUrl) =>
+                  updateUser({ ...user, profileImageUrl })
+                }
+                onRemoved={() => updateUser({ ...user, profileImageUrl: "" })}
+              />
+            </Panel>
             <Panel className="profile-card">
               <div className="profile-identity">
-                <UserAvatar name={user?.name} size="large" />
+                <UserAvatar name={user?.name} imageUrl={user?.profileImageUrl} size="large" />
                 <div><h2>{user?.name}</h2><p>{user?.email}</p></div>
               </div>
               <div className="profile-rating">
@@ -249,6 +262,7 @@ const ProfilePage = () => {
                         <OrganizationLogo
                           name={organization.name}
                           shortName={organization.shortName}
+                          imageUrl={organization.logoUrl}
                         />
                         <strong>{organization.name}</strong>
                       </div>

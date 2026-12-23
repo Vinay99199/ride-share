@@ -7,7 +7,7 @@ import notificationService from "../services/notification.service.js";
 import { canCancelRide } from "../services/bookingPolicy.service.js";
 import { stopTrackingRoom } from "../realtime/tracking.socket.js";
 
-const publicDriverFields = "name rating ratingCount";
+const publicDriverFields = "name profileImageUrl rating ratingCount";
 const EARTH_RADIUS_KM = 6378.1;
 
 const isValidPoint = (point) =>

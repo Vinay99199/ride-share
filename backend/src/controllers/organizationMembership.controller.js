@@ -258,7 +258,7 @@ export const createOrganizationMembershipController = ({
       const [requests, total] = await Promise.all([
         MembershipModel.find(filter)
           .select("user organization organizationEmail status requestedAccountType requestedAt reviewedAt reviewedBy rejectionReason createdAt")
-          .populate("user", "name email role isActive")
+          .populate("user", "name email profileImageUrl role isActive")
           .sort({ requestedAt: -1, createdAt: -1 })
           .skip((page - 1) * limit)
           .limit(limit)

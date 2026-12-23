@@ -48,7 +48,7 @@ export const createAdminController = ({
       }
 
       const applications = await DriverApplicationModel.find(filter)
-        .populate("user", "name email phone organization")
+        .populate("user", "name email phone profileImageUrl organization")
         .sort({ createdAt: -1 });
 
       return res.status(200).json({

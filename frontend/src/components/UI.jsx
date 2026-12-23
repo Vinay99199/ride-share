@@ -433,7 +433,7 @@ export const RideCard = ({ ride }) => (
     </div>
     <div className="ride-card-bottom">
       <span className="driver-line">
-        <UserAvatar name={ride.driver?.name} size="small" />
+        <UserAvatar name={ride.driver?.name} imageUrl={ride.driver?.profileImageUrl} size="small" />
         {ride.driver?._id ? (
           <Link className="driver-profile-link" to={`/drivers/${ride.driver._id}/reviews`}>
             {ride.driver.name || "Driver"}

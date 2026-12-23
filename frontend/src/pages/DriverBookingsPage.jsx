@@ -86,7 +86,7 @@ const DriverBookingsPage = () => {
             <Panel key={booking._id} className="driver-booking-card">
               <div className="driver-booking-heading">
                 <div>
-                  <UserAvatar name={booking.passenger?.name} />
+                  <UserAvatar name={booking.passenger?.name} imageUrl={booking.passenger?.profileImageUrl} />
                   <span className="eyebrow">PASSENGER</span>
                   <h2>{booking.passenger?.name || "Passenger"}</h2>
                 </div>

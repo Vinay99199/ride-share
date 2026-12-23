@@ -6,7 +6,7 @@ import notificationService from "../services/notification.service.js";
 import { removeTrackingPassenger } from "../realtime/tracking.socket.js";
 import { canCancelBooking } from "../services/bookingPolicy.service.js";
 
-const publicUserFields = "name rating ratingCount";
+const publicUserFields = "name profileImageUrl rating ratingCount";
 const isValidId = (id) => mongoose.isValidObjectId(id);
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

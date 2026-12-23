@@ -44,6 +44,23 @@ const userSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    profileImageUrl: {
+      type: String,
+      trim: true,
+      maxlength: 2048,
+    },
+    profileImagePublicId: {
+      type: String,
+      trim: true,
+      maxlength: 255,
+      select: false,
+    },
+    profileImageHash: {
+      type: String,
+      trim: true,
+      match: /^[a-f0-9]{64}$/,
+      select: false,
+    },
 
     password: {
       type: String,

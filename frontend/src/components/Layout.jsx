@@ -4,12 +4,14 @@ import { useAuth, userId } from "../context/AuthContext";
 import { useSocket } from "../context/SocketContext";
 import Footer from "./Footer";
 import AvonexLogo from "./AvonexLogo";
-import { Button, initials } from "./UI";
+import { Button } from "./UI";
 import ThemeSwitcher from "./ThemeSwitcher";
 import LanguageSwitcher from "./LanguageSwitcher";
 import { useTranslation } from "react-i18next";
 import { organizationAdminsApi } from "../api/organizationAdmins";
+import { organizationsApi } from "../api/organizations";
 import SidebarIcon from "./SidebarIcon";
+import { OrganizationLogo, UserAvatar } from "./VisualAssets";
 
 export const Layout = () => {
   const { t } = useTranslation();
@@ -19,6 +21,7 @@ export const Layout = () => {
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [organizationPermissions, setOrganizationPermissions] = useState([]);
+  const [organizationBrand, setOrganizationBrand] = useState(null);
   const adminUser = ["organizationAdmin", "organizationSubAdmin", "superAdmin"].includes(user?.role);
   const organizationUser = user?.role === "organization";
   const hideFooter =
@@ -151,12 +154,39 @@ export const Layout = () => {
   useEffect(() => {
     if (!["organizationAdmin", "organizationSubAdmin"].includes(user?.role)) {
       setOrganizationPermissions([]);
-      return;
+    } else {
+      organizationAdminsApi.permissions()
+        .then((data) => setOrganizationPermissions(data.permissions || []))
+        .catch(() => setOrganizationPermissions([]));
     }
-    organizationAdminsApi.permissions()
-      .then((data) => setOrganizationPermissions(data.permissions || []))
-      .catch(() => setOrganizationPermissions([]));
   }, [user?.role]);
+
+  useEffect(() => {
+    if (!["organization", "organizationAdmin", "organizationSubAdmin"].includes(user?.role)) {
+      setOrganizationBrand(null);
+      return undefined;
+    }
+    let active = true;
+    organizationsApi.mine()
+      .then((result) => {
+        if (active) {
+          setOrganizationBrand(result.organization || result.organizations?.[0] || null);
+        }
+      })
+      .catch(() => {
+        if (active) setOrganizationBrand(null);
+      });
+    const updateLogo = (event) => {
+      setOrganizationBrand((current) =>
+        current ? { ...current, logoUrl: event.detail?.logoUrl || "" } : current
+      );
+    };
+    window.addEventListener("avonex:organization-logo-updated", updateLogo);
+    return () => {
+      active = false;
+      window.removeEventListener("avonex:organization-logo-updated", updateLogo);
+    };
+  }, [user?.role, user?.organization]);
 
   useEffect(() => {
     if (!mobileNavOpen) return undefined;
@@ -235,7 +265,7 @@ export const Layout = () => {
             to="/profile"
             aria-label={`${t("common.nav.profile")}: ${user?.name || t("common.ui.labels.signedInAccount")}`}
           >
-            <span className="avatar">{initials(user?.name)}</span>
+            <UserAvatar imageUrl={user?.profileImageUrl} name={user?.name} />
             <span className="topbar-user-name">{user?.name || "Account"}</span>
           </NavLink>
           <Button variant="outline" className="logout-button" onClick={signOut}>
@@ -256,13 +286,23 @@ export const Layout = () => {
       <div className="app-body">
         <aside className={`sidebar ${mobileNavOpen ? "mobile-nav-open" : ""}`}>
           <div className="workspace-label">{workspaceLabel}</div>
+          {organizationBrand && (
+            <div className="sidebar-organization-brand" title={organizationBrand.name}>
+              <OrganizationLogo
+                imageUrl={organizationBrand.logoUrl}
+                name={organizationBrand.name}
+                shortName={organizationBrand.shortName}
+              />
+              <span>{organizationBrand.name}</span>
+            </div>
+          )}
           <NavLink
             className="sidebar-profile"
             to="/profile"
             onClick={() => setMobileNavOpen(false)}
             aria-label={`Profile for ${user?.name || "user"}`}
           >
-            <span className="avatar">{initials(user?.name)}</span>
+            <UserAvatar imageUrl={user?.profileImageUrl} name={user?.name} />
             <span className="sidebar-profile-copy">
               <strong>{user?.name || "Account"}</strong>
               <small>{user?.email || t("common.ui.labels.signedInAccount")}</small>

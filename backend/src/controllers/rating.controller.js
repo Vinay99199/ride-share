@@ -202,8 +202,8 @@ export const createRatingController = ({
 
       const reviews = await RatingModel.find({ ride: ride._id })
         .select(publicRatingFields)
-        .populate("reviewer", "name")
-        .populate("reviewee", "name")
+        .populate("reviewer", "name profileImageUrl")
+        .populate("reviewee", "name profileImageUrl")
         .sort({ createdAt: -1 });
       return res.status(200).json({
         success: true,
@@ -219,7 +219,7 @@ export const createRatingController = ({
     try {
       const reviews = await RatingModel.find({ reviewer: req.user._id })
         .select(publicRatingFields)
-        .populate("reviewee", "name")
+        .populate("reviewee", "name profileImageUrl")
         .sort({ createdAt: -1 });
       return res.status(200).json({
         success: true,

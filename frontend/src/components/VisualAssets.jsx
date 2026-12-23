@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import mobilityHero from "../assets/illustrations/mobility-hero.svg";
 import emptyRides from "../assets/illustrations/empty-rides.svg";
 import emptyBookings from "../assets/illustrations/empty-bookings.svg";
@@ -94,6 +94,63 @@ const initialsFrom = (value) =>
     .map((part) => part[0].toUpperCase())
     .join("") || "A";
 
+const imageAvailability = new Map();
+
+const imageLoadFor = (url) => {
+  let entry = imageAvailability.get(url);
+  if (entry) return entry;
+  const promise = new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => resolve(true);
+    image.onerror = () => resolve(false);
+    image.src = url;
+  }).then((available) => {
+    imageAvailability.set(url, {
+      status: available ? "available" : "unavailable",
+      promise: Promise.resolve(available),
+    });
+    return available;
+  });
+  entry = { status: "loading", promise };
+  imageAvailability.set(url, entry);
+  return entry;
+};
+
+const useImageAvailability = (url) => {
+  const [availableUrl, setAvailableUrl] = useState("");
+  useEffect(() => {
+    if (!url) {
+      setAvailableUrl("");
+      return undefined;
+    }
+    const entry = imageLoadFor(url);
+    if (entry.status === "available") {
+      setAvailableUrl(url);
+      return undefined;
+    }
+    if (entry.status === "unavailable") {
+      setAvailableUrl("");
+      return undefined;
+    }
+    let active = true;
+    entry.promise.then((available) => {
+      if (active) setAvailableUrl(available ? url : "");
+    });
+    return () => {
+      active = false;
+    };
+  }, [url]);
+  const markUnavailable = () => {
+    if (!url) return;
+    imageAvailability.set(url, {
+      status: "unavailable",
+      promise: Promise.resolve(false),
+    });
+    setAvailableUrl("");
+  };
+  return [availableUrl === url && Boolean(url), markUnavailable];
+};
+
 export const Illustration = ({
   kind = "mobility",
   alt,
@@ -157,21 +214,35 @@ export const PhotoImage = ({
   );
 };
 
-export const UserAvatar = ({ name, className = "", size = "" }) => (
-  <span
-    className={`avatar ${size ? `avatar-${size}` : ""} ${className}`.trim()}
-    role="img"
-    aria-label={`${name || "Community member"} avatar`}
-  >
-    {initialsFrom(name)}
-  </span>
-);
+export const UserAvatar = ({ name, imageUrl = "", className = "", size = "" }) => {
+  const [showImage, markUnavailable] = useImageAvailability(imageUrl);
+  return (
+    <span
+      className={`avatar ${size ? `avatar-${size}` : ""} ${className}`.trim()}
+      role="img"
+      aria-label={`${name || "Community member"} avatar`}
+    >
+      {showImage ? (
+        <img
+          src={imageUrl}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+          onError={markUnavailable}
+        />
+      ) : initialsFrom(name)}
+    </span>
+  );
+};
 
 export const OrganizationLogo = ({
   name,
   shortName,
+  imageUrl = "",
   className = "",
 }) => {
+  const [showImage, markUnavailable] = useImageAvailability(imageUrl);
   const initials = shortName
     ? shortName.trim().slice(0, 3).toUpperCase()
     : initialsFrom(name);
@@ -179,10 +250,19 @@ export const OrganizationLogo = ({
     <span
       className={`organization-logo ${className}`.trim()}
       role="img"
-      aria-label={`${name || "Organization"} logo placeholder`}
+      aria-label={`${name || "Organization"} logo`}
       title={name || "Organization"}
     >
-      {initials}
+      {showImage ? (
+        <img
+          src={imageUrl}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+          onError={markUnavailable}
+        />
+      ) : initials}
     </span>
   );
 };

@@ -192,7 +192,7 @@ export const createOrganizationAdminController = ({
     }
     const [assignments, total] = await Promise.all([
       AdminModel.find({ ...filter, type: "sub" })
-        .populate("user", "name email phone role isActive")
+        .populate("user", "name email phone profileImageUrl role isActive")
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -228,7 +228,7 @@ export const createOrganizationAdminController = ({
       _id: req.params.id,
       organization: req.organizationId,
       type: "sub",
-    }).populate("user", "name email phone role isActive").lean();
+    }).populate("user", "name email phone profileImageUrl role isActive").lean();
     if (!assignment) return res.status(404).json({ success: false, message: "Sub-Admin not found" });
     return res.status(200).json({ success: true, subAdmin: assignment });
   };

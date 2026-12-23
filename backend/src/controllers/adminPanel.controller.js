@@ -21,7 +21,7 @@ import OrganizationAdmin from "../models/OrganizationAdmin.js";
 import notificationService from "../services/notification.service.js";
 
 const userFields =
-  "name email phone role organization isEmailVerified verificationStatus rating ratingCount isActive createdAt updatedAt";
+  "name email phone profileImageUrl role organization isEmailVerified verificationStatus rating ratingCount isActive createdAt updatedAt";
 const allowedRoles = new Set([
   "user",
   "passenger",
@@ -388,7 +388,7 @@ export const createAdminPanelController = ({
       const [users, total] = await Promise.all([
         UserModel.find(filter)
           .select(`${userFields} +identityVerification.submittedAt`)
-          .populate("organization", "name type isActive")
+          .populate("organization", "name shortName logoUrl type isActive")
           .sort({ createdAt: -1 })
           .skip(pagination.skip)
           .limit(pagination.limit)
@@ -399,7 +399,7 @@ export const createAdminPanelController = ({
         user: { $in: users.map((item) => item._id) },
       })
         .select("user organization status emailVerified organizationEmail verificationSource createdAt updatedAt")
-        .populate("organization", "name shortName type")
+        .populate("organization", "name shortName logoUrl type")
         .lean();
       const membershipsByUser = new Map(
         memberships.map((membership) => [String(membership.user), membership])
@@ -437,7 +437,7 @@ export const createAdminPanelController = ({
 
       const user = await UserModel.findById(req.params.userId)
         .select(`${userFields} +identityVerification.submittedAt`)
-        .populate("organization", "name type isActive")
+        .populate("organization", "name shortName logoUrl type isActive")
         .lean();
       if (!user) return respondError(res, 404, "User not found");
       const organizationId = user.organization?._id || user.organization;
@@ -583,7 +583,7 @@ export const createAdminPanelController = ({
             { returnDocument: "after", runValidators: true, session }
           )
             .select(userFields)
-            .populate("organization", "name type isActive")
+            .populate("organization", "name shortName logoUrl type isActive")
             .lean(),
       });
 
@@ -686,7 +686,7 @@ export const createAdminPanelController = ({
             { returnDocument: "after", runValidators: true, session }
           )
             .select(userFields)
-            .populate("organization", "name type isActive")
+            .populate("organization", "name shortName logoUrl type isActive")
             .lean(),
       });
       await disconnectUserSockets(targetId);
@@ -1337,7 +1337,7 @@ export const createAdminPanelController = ({
       if (scopedUserIds) filter.user = { $in: scopedUserIds };
       const [applications, total] = await Promise.all([
         DriverApplicationModel.find(filter)
-          .populate("user", "name email phone organization")
+          .populate("user", "name email phone profileImageUrl organization")
           .sort({ createdAt: -1 })
           .skip(pagination.skip)
           .limit(pagination.limit)
@@ -1375,8 +1375,8 @@ export const createAdminPanelController = ({
       };
       const [users, total] = await Promise.all([
         UserModel.find(filter)
-          .select("name email organization verificationStatus +identityVerification")
-          .populate("organization", "name")
+          .select("name email profileImageUrl organization verificationStatus +identityVerification")
+          .populate("organization", "name shortName logoUrl")
           .sort({ "identityVerification.submittedAt": -1 })
           .skip(pagination.skip)
           .limit(pagination.limit)
@@ -1602,8 +1602,8 @@ export const createAdminPanelController = ({
       if (req.query.rating !== undefined) filter.rating = Number(req.query.rating);
       const [ratings, total, summary] = await Promise.all([
         RatingModel.find(filter)
-          .populate("reviewer", "name")
-          .populate("reviewee", "name organization")
+          .populate("reviewer", "name profileImageUrl")
+          .populate("reviewee", "name profileImageUrl organization")
           .populate("ride", "departureTime status")
           .sort({ createdAt: -1 })
           .skip(pagination.skip)
@@ -1667,7 +1667,7 @@ export const createAdminPanelController = ({
       }
       const [reports, total] = await Promise.all([
         ReportModel.find(filter)
-          .populate("user", "name organization")
+          .populate("user", "name profileImageUrl organization")
           .populate({
             path: "booking",
             select: "seatsBooked totalPrice status passenger ride createdAt",

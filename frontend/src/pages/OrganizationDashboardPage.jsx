@@ -17,6 +17,7 @@ import {
   SelectField,
 } from "../components/UI";
 import { OrganizationLogo } from "../components/VisualAssets";
+import ImageManagementPanel from "../components/ImageManagementPanel";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import {
@@ -311,7 +312,6 @@ const OrganizationDashboardPage = () => {
       await organizationDashboardApi.updateSettings({
         shortName: settings.shortName,
         description: settings.description,
-        logoUrl: settings.logoUrl,
         website: settings.website,
         supportEmail: settings.supportEmail,
         address: settings.address,
@@ -487,7 +487,7 @@ const OrganizationDashboardPage = () => {
               <>
                 <Panel title="Organization profile">
                   <div className="organization-brand-row">
-                    <OrganizationLogo name={overview.organization.name} shortName={overview.organization.shortName} />
+                    <OrganizationLogo name={overview.organization.name} shortName={overview.organization.shortName} imageUrl={overview.organization.logoUrl} />
                     <div>
                       <strong>{overview.organization.name}</strong>
                       <span>{overview.organization.type} · {overview.organization.city || "Location unavailable"}</span>
@@ -990,6 +990,27 @@ const OrganizationDashboardPage = () => {
                 </Panel>
               )}
               {permissions.includes("organization.settings.view") && <Panel title="Organization settings">
+                <div className="organization-logo-management">
+                  <ImageManagementPanel
+                    kind="organization"
+                    imageUrl={settings.logoUrl}
+                    name={settings.name}
+                    shortName={settings.shortName}
+                    readOnly={user?.role !== "organizationAdmin"}
+                    onSaved={(logoUrl) => {
+                      setSettings((current) => ({ ...current, logoUrl }));
+                      window.dispatchEvent(new CustomEvent("avonex:organization-logo-updated", {
+                        detail: { logoUrl },
+                      }));
+                    }}
+                    onRemoved={() => {
+                      setSettings((current) => ({ ...current, logoUrl: "" }));
+                      window.dispatchEvent(new CustomEvent("avonex:organization-logo-updated", {
+                        detail: { logoUrl: "" },
+                      }));
+                    }}
+                  />
+                </div>
                 <form className="form-stack" onSubmit={saveSettings}>
                   <Field label="Official login email" type="email" value={settings.officialEmail || ""} disabled hint="Changing this address requires verification by OTP." />
                   <div className="form-row">
@@ -998,7 +1019,6 @@ const OrganizationDashboardPage = () => {
                   </div>
                   <Field label="Description" value={settings.description} disabled={!canUpdateSettings} onChange={(event) => setSettings({ ...settings, description: event.target.value })} />
                   <div className="form-row">
-                    <Field label="Logo URL" value={settings.logoUrl} disabled={!canUpdateSettings} onChange={(event) => setSettings({ ...settings, logoUrl: event.target.value })} />
                     <Field label="Website" value={settings.website} disabled={!canUpdateSettings} onChange={(event) => setSettings({ ...settings, website: event.target.value })} />
                   </div>
                   <div className="form-row">

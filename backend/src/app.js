@@ -18,6 +18,7 @@ import geocodingRoutes from "./routes/geocoding.routes.js";
 import organizationAdminRoutes from "./routes/organizationAdmin.routes.js";
 import organizationDashboardRoutes from "./routes/organizationDashboard.routes.js";
 import platformOwnerIdentityRoutes from "./routes/platformOwnerIdentity.routes.js";
+import imageManagementRoutes from "./routes/imageManagement.routes.js";
  
 const app = express();
 
@@ -40,6 +41,7 @@ app.use("/api/geocoding", geocodingRoutes);
 app.use("/api/organization-admin", organizationAdminRoutes);
 app.use("/api/organization", organizationDashboardRoutes);
 app.use("/api/platform-owner/identity-verification", platformOwnerIdentityRoutes);
+app.use("/api/images", imageManagementRoutes);
 
 app.use("/api/auth", authRoutes);
 

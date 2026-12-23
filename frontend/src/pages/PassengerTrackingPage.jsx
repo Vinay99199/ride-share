@@ -89,7 +89,7 @@ const PassengerTrackingPage = () => {
                       <div className="booking-summary">
                         <span>{formatDate(ride.departureTime)}</span>
                         <span className="tracking-driver-summary">
-                          <UserAvatar name={ride.driver?.name} size="small" />
+                          <UserAvatar name={ride.driver?.name} imageUrl={ride.driver?.profileImageUrl} size="small" />
                           Driver {ride.driver?.name || "Driver"}
                         </span>
                         <span>{booking.seatsBooked} seat(s)</span>
@@ -129,7 +129,7 @@ const PassengerTrackingPage = () => {
                     <div className="booking-summary">
                       <span>{formatDate(booking.ride.departureTime)}</span>
                       <span className="tracking-driver-summary">
-                        <UserAvatar name={booking.ride.driver?.name} size="small" />
+                        <UserAvatar name={booking.ride.driver?.name} imageUrl={booking.ride.driver?.profileImageUrl} size="small" />
                         Driver {booking.ride.driver?.name || "Driver"}
                       </span>
                     </div>

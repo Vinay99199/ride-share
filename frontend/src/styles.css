@@ -2994,6 +2994,86 @@ body {
   background: var(--color-accent-soft);
   color: var(--color-accent);
 }
+
+.avatar > img,
+.organization-logo > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.avatar > img { object-fit: cover; }
+.organization-logo > img { padding: 2px; object-fit: contain; }
+.profile-photo-panel { min-width: 0; }
+.image-management {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+.image-management-preview {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+}
+.image-management-copy {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+.image-management-copy strong { color: var(--color-text); font-size: .9rem; }
+.image-management-copy > span { color: var(--color-text-muted); font-size: .75rem; line-height: 1.5; }
+.image-management-avatar { width: 72px; height: 72px; font-size: 1.15rem; }
+.image-management-logo { width: 72px; height: 72px; border-radius: 16px; }
+.image-management-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+.image-management-input:focus-visible + label {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.image-management-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+.image-management-actions > label { cursor: pointer; }
+.image-upload-progress { display: grid; gap: 7px; color: var(--color-text-secondary); font-size: .75rem; }
+.image-upload-progress progress { width: 100%; height: 8px; accent-color: var(--color-accent); }
+.organization-logo-management { margin-bottom: 20px; }
+.sidebar-organization-brand {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  margin: 0 8px 14px;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: .73rem;
+  font-weight: 700;
+}
+.sidebar-organization-brand > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-organization-brand .organization-logo { width: 32px; height: 32px; }
+
+@media (max-width: 600px) {
+  .image-management-actions { align-items: stretch; }
+  .image-management-actions > .button,
+  .image-management-actions > label { justify-content: center; }
+}
 :root[data-theme] .leaflet-bar,
 :root[data-theme] .leaflet-bar a,
 :root[data-theme] .leaflet-control-layers {

@@ -18,6 +18,7 @@ const safeOrganization = (organization, memberCount) => ({
   _id: organization._id,
   name: organization.name,
   shortName: organization.shortName || null,
+  logoUrl: organization.logoUrl || "",
   type: organization.type,
   city: organization.city || null,
   state: organization.state || null,
@@ -105,7 +106,7 @@ export const createOrganizationController = ({
       const [organizations, total] = await Promise.all([
         OrganizationModel.find(filter)
           .select(
-            "name shortName type city state country isActive approvalStatus domainVerificationStatus verifiedDomains allowedDomains"
+            "name shortName logoUrl type city state country isActive approvalStatus domainVerificationStatus verifiedDomains allowedDomains"
           )
           .sort({ name: 1, _id: 1 })
           .skip((page - 1) * limit)
@@ -148,7 +149,7 @@ export const createOrganizationController = ({
     try {
       const organization = await OrganizationModel.findById(organizationId)
         .select(
-          "name shortName type city state country isActive approvalStatus domainVerificationStatus verifiedDomains allowedDomains"
+          "name shortName logoUrl type city state country isActive approvalStatus domainVerificationStatus verifiedDomains allowedDomains"
         )
         .lean();
       if (
@@ -185,7 +186,7 @@ export const createOrganizationController = ({
       if (req.user.role === "organizationAdmin") {
         organizations = await OrganizationModel.find({ adminId: req.user._id })
           .select(
-            "name shortName type city state country allowedDomains verifiedDomains domainVerificationStatus domainVerifiedAt domainVerificationReason isActive approvalStatus approvalReason address website officialEmail contactPerson contactPhone"
+            "name shortName logoUrl type city state country allowedDomains verifiedDomains domainVerificationStatus domainVerifiedAt domainVerificationReason isActive approvalStatus approvalReason address website officialEmail contactPerson contactPhone"
           )
           .lean();
       } else if (
@@ -196,7 +197,7 @@ export const createOrganizationController = ({
           req.user.organization
         )
           .select(
-            "name shortName type city state country allowedDomains verifiedDomains domainVerificationStatus domainVerifiedAt domainVerificationReason isActive approvalStatus approvalReason address website officialEmail contactPerson contactPhone"
+            "name shortName logoUrl type city state country allowedDomains verifiedDomains domainVerificationStatus domainVerifiedAt domainVerificationReason isActive approvalStatus approvalReason address website officialEmail contactPerson contactPhone"
           )
           .lean();
         organizations = organization ? [organization] : [];

@@ -137,7 +137,7 @@ const AdminPage = () => {
                 {applications.map((application) => (
                   <article className="admin-application" id="driver-applications" key={application._id}>
                     <div className="admin-app-user">
-                      <UserAvatar name={application.user?.name} />
+                      <UserAvatar name={application.user?.name} imageUrl={application.user?.profileImageUrl} />
                       <strong>{application.user?.name || "Applicant"}</strong>
                       <span>{application.user?.email}</span>
                       <span>{application.user?.phone}</span>
@@ -204,7 +204,7 @@ const AdminPage = () => {
                 {verifications.map((verification) => (
                   <article className="admin-application identity-review" id="identity-verification" key={verification.id}>
                     <div className="admin-app-user">
-                      <UserAvatar name={verification.user.name} />
+                      <UserAvatar name={verification.user.name} imageUrl={verification.user.profileImageUrl} />
                       <strong>{verification.user.name}</strong>
                       <span>{verification.user.email}</span>
                       <span className="muted">
@@ -280,7 +280,7 @@ const AdminPage = () => {
                 {verificationHistory.map((verification) => (
                   <article className="admin-application identity-review" key={verification.id}>
                     <div className="admin-app-user">
-                      <UserAvatar name={verification.user?.name} />
+                      <UserAvatar name={verification.user?.name} imageUrl={verification.user?.profileImageUrl} />
                       <strong>{verification.user?.name || "Applicant"}</strong>
                       <span>{verification.user?.email || "No email available"}</span>
                       <span className="muted">

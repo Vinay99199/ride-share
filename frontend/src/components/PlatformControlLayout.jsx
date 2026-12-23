@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useSocket } from "../context/SocketContext";
-import { Button, initials } from "./UI";
+import { Button } from "./UI";
 import AvonexLogo from "./AvonexLogo";
 import { useTranslation } from "react-i18next";
 import ThemeSwitcher from "./ThemeSwitcher";
 import Footer from "./Footer";
 import SidebarIcon from "./SidebarIcon";
+import { UserAvatar } from "./VisualAssets";
 
 const links = [
   ["/platform-control/profile", "Profile"],
@@ -104,7 +105,7 @@ const PlatformControlLayout = () => {
             to="/platform-control/profile"
             aria-label={`${t("common.nav.profile")}: ${user?.name || "Platform Owner"}`}
           >
-            <span className="avatar">{initials(user?.name)}</span>
+            <UserAvatar imageUrl={user?.profileImageUrl} name={user?.name} />
             <span className="topbar-user-name" title={user?.name || "Platform Owner"}>
               {user?.name || "Platform Owner"}
             </span>

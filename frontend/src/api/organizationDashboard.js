@@ -32,6 +32,18 @@ export const organizationDashboardApi = {
   settings: () => api.get("/organization/settings").then(({ data }) => data.settings),
   updateSettings: (body) =>
     api.patch("/organization/settings", body).then(({ data }) => data),
+  uploadLogo: (file, onUploadProgress) => {
+    const body = new FormData();
+    body.append("image", file);
+    return api
+      .post("/images/organization-logo", body, {
+        headers: { "Content-Type": "multipart/form-data" },
+        onUploadProgress,
+      })
+      .then(({ data }) => data);
+  },
+  removeLogo: () =>
+    api.delete("/images/organization-logo").then(({ data }) => data),
   officialEmailChangeStatus: () =>
     api.get("/organization/official-email-change").then(({ data }) => data),
   requestOfficialEmailChange: (body) =>

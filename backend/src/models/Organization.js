@@ -34,6 +34,8 @@ const organizationSchema = new mongoose.Schema(
     },
     description: { type: String, trim: true, maxlength: 2000 },
     logoUrl: { type: String, trim: true, maxlength: 2048 },
+    logoPublicId: { type: String, trim: true, maxlength: 255, select: false },
+    logoHash: { type: String, trim: true, match: /^[a-f0-9]{64}$/, select: false },
     supportEmail: { type: String, lowercase: true, trim: true, maxlength: 254 },
 
     city: {

@@ -77,7 +77,7 @@ export const createOrganizationDashboardController = ({
       const bookingCount = await BookingModel.countDocuments({ ride: { $in: [...organizationRideIds].map((id) => new mongooseInstance.Types.ObjectId(id)) } });
 
       const mainAdminAssignment = await AdminModel.findOne({ organization: req.organizationId, type: "main", status: "active" })
-        .populate("user", "name email phone")
+        .populate("user", "name email phone profileImageUrl")
         .lean();
       return res.status(200).json({
         success: true,
@@ -85,6 +85,7 @@ export const createOrganizationDashboardController = ({
           id: organization._id,
           name: organization.name,
           shortName: organization.shortName || null,
+          logoUrl: organization.logoUrl || "",
           type: organization.type,
           country: organization.country || null,
           state: organization.state || null,
@@ -273,7 +274,7 @@ export const createOrganizationDashboardController = ({
         : "driver";
     }
     const [users, total] = await Promise.all([
-      UserModel.find(userFilter).select("name email phone role isActive verificationStatus createdAt").sort({ createdAt: -1 }).skip(pagination.skip).limit(pagination.limit).lean(),
+      UserModel.find(userFilter).select("name email phone profileImageUrl role isActive verificationStatus createdAt").sort({ createdAt: -1 }).skip(pagination.skip).limit(pagination.limit).lean(),
       UserModel.countDocuments(userFilter),
     ]);
     const membershipByUser = new Map(memberships.map((item) => [String(item.user), item]));
@@ -300,7 +301,7 @@ export const createOrganizationDashboardController = ({
     if (!mongooseInstance.isValidObjectId(req.params.memberId)) return res.status(400).json({ success: false, message: "Invalid member ID" });
     const membership = await MembershipModel.findOne({ organization: req.organizationId, user: req.params.memberId }).lean();
     if (!membership) return res.status(404).json({ success: false, message: "Organization member not found" });
-    const user = await UserModel.findById(req.params.memberId).select("name email phone role isActive verificationStatus createdAt").lean();
+    const user = await UserModel.findById(req.params.memberId).select("name email phone profileImageUrl role isActive verificationStatus createdAt").lean();
     if (!user) return res.status(404).json({ success: false, message: "User not found" });
     return res.status(200).json({ success: true, member: { ...user, membership } });
   };
@@ -450,7 +451,7 @@ export const createOrganizationDashboardController = ({
     if (req.query.status) filter.status = req.query.status;
     const [applications, total] = await Promise.all([
       DriverApplicationModel.find(filter)
-        .populate("user", "name email phone role isActive rating ratingCount")
+        .populate("user", "name email phone profileImageUrl role isActive rating ratingCount")
         .sort({ createdAt: -1 })
         .skip(pagination.skip)
         .limit(pagination.limit)
@@ -481,7 +482,7 @@ export const createOrganizationDashboardController = ({
     }
     if (req.query.driverId && mongooseInstance.isValidObjectId(req.query.driverId)) filter.driver = req.query.driverId;
     const [rideRows, total] = await Promise.all([
-      RideModel.find(filter).populate("driver", "name email phone role").sort({ departureTime: -1 }).skip(pagination.skip).limit(pagination.limit).lean(),
+      RideModel.find(filter).populate("driver", "name email phone profileImageUrl role").sort({ departureTime: -1 }).skip(pagination.skip).limit(pagination.limit).lean(),
       RideModel.countDocuments(filter),
     ]);
     return res.status(200).json({ success: true, rides: rideRows, page: pagination.page, limit: pagination.limit, total, totalPages: Math.ceil(total / pagination.limit) });
@@ -494,14 +495,14 @@ export const createOrganizationDashboardController = ({
       status: { $in: ["active", "suspended"] },
     }).select("user").lean();
     const userIds = memberships.map((item) => String(item.user));
-    const ride = await RideModel.findById(req.params.rideId).populate("driver", "name email phone role").lean();
+    const ride = await RideModel.findById(req.params.rideId).populate("driver", "name email phone profileImageUrl role").lean();
     if (
       !ride ||
       (ride.organization
         ? String(ride.organization) !== String(req.organizationId)
         : !userIds.includes(String(ride.driver._id || ride.driver)))
     ) return res.status(404).json({ success: false, message: "Ride not found in this organization" });
-    const bookings = await BookingModel.find({ ride: ride._id }).populate("passenger", "name email phone role").lean();
+    const bookings = await BookingModel.find({ ride: ride._id }).populate("passenger", "name email phone profileImageUrl role").lean();
     return res.status(200).json({ success: true, ride, bookings });
   };
 
@@ -523,8 +524,8 @@ export const createOrganizationDashboardController = ({
     if (req.query.status) filter.status = req.query.status;
     const [bookingRows, total] = await Promise.all([
       BookingModel.find(filter)
-        .populate("passenger", "name email phone role")
-        .populate({ path: "ride", populate: { path: "driver", select: "name email phone" } })
+        .populate("passenger", "name email phone profileImageUrl role")
+        .populate({ path: "ride", populate: { path: "driver", select: "name email phone profileImageUrl" } })
         .sort({ createdAt: -1 })
         .skip(pagination.skip)
         .limit(pagination.limit)
@@ -543,7 +544,7 @@ export const createOrganizationDashboardController = ({
     const [rows, total] = await Promise.all([
       ReportModel.find(filter)
         .select("-internalNotes")
-        .populate("user", "name email phone")
+        .populate("user", "name email phone profileImageUrl")
         .populate("booking", "status seatsBooked totalPrice")
         .populate("ride", "pickupLocationName dropLocationName departureTime status")
         .populate("assignedTo", "name email")
@@ -605,8 +606,8 @@ export const createOrganizationDashboardController = ({
     };
     const [rows, total] = await Promise.all([
       RatingModel.find(filter)
-        .populate("reviewer", "name email")
-        .populate("reviewee", "name email")
+        .populate("reviewer", "name email profileImageUrl")
+        .populate("reviewee", "name email profileImageUrl")
         .populate("ride", "pickupLocationName dropLocationName departureTime")
         .sort({ createdAt: -1 })
         .skip(pagination.skip)
@@ -648,7 +649,7 @@ export const createOrganizationDashboardController = ({
 
   const updateSettings = async (req, res) => {
     const allowed = new Set([
-      "shortName", "description", "logoUrl", "website", "supportEmail",
+      "shortName", "description", "website", "supportEmail",
       "address", "country", "state", "city", "contactPerson", "contactPhone",
     ]);
     const body = req.body || {};
@@ -717,7 +718,7 @@ export const createOrganizationDashboardController = ({
     }).select("user organizationEmail status requestedAccountType requestedAt reviewedAt createdAt").lean();
     const userIds = memberships.map((item) => item.user);
     if (type === "members") {
-      const users = await UserModel.find({ _id: { $in: userIds } }).select("name email phone role isActive verificationStatus").lean();
+      const users = await UserModel.find({ _id: { $in: userIds } }).select("name email phone profileImageUrl role isActive verificationStatus").lean();
       const membershipByUser = new Map(memberships.map((item) => [String(item.user), item]));
       headers = ["Member ID", "Name", "Email", "Phone", "Role", "Membership Status", "Email Verified", "Joined"];
       rows = users.map((user) => {
@@ -725,7 +726,7 @@ export const createOrganizationDashboardController = ({
         return [user._id, user.name, user.email, user.phone, user.role, membership?.status || "unlinked", membership?.emailVerified ? "yes" : "no", membership?.createdAt || ""];
       });
     } else if (type === "drivers") {
-      const apps = await DriverApplicationModel.find({ user: { $in: userIds }, ...dateFilter }).populate("user", "name email phone").lean();
+      const apps = await DriverApplicationModel.find({ user: { $in: userIds }, ...dateFilter }).populate("user", "name email phone profileImageUrl").lean();
       headers = ["Application ID", "Name", "Email", "Status", "Vehicle Type", "Vehicle Number", "Created"];
       rows = apps.map((item) => [item._id, item.user?.name || "", item.user?.email || "", item.status, item.vehicleType, item.vehicleNumber, item.createdAt]);
     } else if (type === "rides") {
@@ -735,7 +736,7 @@ export const createOrganizationDashboardController = ({
           { organization: { $exists: false }, driver: { $in: userIds } },
         ],
         ...dateFilter,
-      }).populate("driver", "name email").lean();
+      }).populate("driver", "name email profileImageUrl").lean();
       headers = ["Ride ID", "Driver", "Pickup", "Destination", "Departure", "Status", "Total Seats", "Available Seats"];
       rows = rides.map((ride) => [ride._id, ride.driver?.name || "", ride.pickupLocationName || "", ride.dropLocationName || "", ride.departureTime, ride.status, ride.totalSeats, ride.availableSeats]);
     } else if (type === "bookings") {
@@ -745,11 +746,11 @@ export const createOrganizationDashboardController = ({
           { organization: { $exists: false }, driver: { $in: userIds } },
         ],
       }).select("_id").lean()).map((ride) => ride._id);
-      const bookingRows = await BookingModel.find({ ride: { $in: rideIds }, ...dateFilter }).populate("passenger", "name email").populate("ride", "_id").lean();
+      const bookingRows = await BookingModel.find({ ride: { $in: rideIds }, ...dateFilter }).populate("passenger", "name email profileImageUrl").populate("ride", "_id").lean();
       headers = ["Booking ID", "Passenger", "Ride", "Seats", "Total Price", "Status", "Created"];
       rows = bookingRows.map((booking) => [booking._id, booking.passenger?.name || "", booking.ride?._id || "", booking.seatsBooked, booking.totalPrice, booking.status, booking.createdAt]);
     } else if (type === "complaints") {
-      const reports = await ReportModel.find({ organization: req.organizationId, ...dateFilter }).populate("user", "name email").lean();
+      const reports = await ReportModel.find({ organization: req.organizationId, ...dateFilter }).populate("user", "name email profileImageUrl").lean();
       headers = ["Complaint ID", "Reporter", "Category", "Status", "Description", "Created"];
       rows = reports.map((report) => [report._id, report.user?.name || "", report.category || report.type, report.status, report.description, report.createdAt]);
     } else {

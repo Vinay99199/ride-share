@@ -896,7 +896,7 @@ export const RideDetailsPage = () => {
               {bookings.length ? <div className="booking-list">
                 {bookings.map((booking) => (
                   <article className="booking-row" key={booking._id}>
-                    <div className="booking-person"><UserAvatar name={booking.passenger?.name} /><div><b>{booking.passenger?.name || "Passenger"}</b><small>{booking.seatsBooked} seat(s) · {Number(booking.totalPrice).toFixed(2)}</small></div></div>
+                    <div className="booking-person"><UserAvatar name={booking.passenger?.name} imageUrl={booking.passenger?.profileImageUrl} /><div><b>{booking.passenger?.name || "Passenger"}</b><small>{booking.seatsBooked} seat(s) · {Number(booking.totalPrice).toFixed(2)}</small></div></div>
                     <Status value={booking.status} />
                     <Link className="text-link" to={`/support?bookingId=${encodeURIComponent(booking._id)}`}>
                       Report an issue →
@@ -959,7 +959,7 @@ export const RideDetailsPage = () => {
         <aside className="detail-aside">
           <Panel title="Your driver">
             <div className="driver-profile">
-              <UserAvatar name={ride.driver?.name} size="large" />
+              <UserAvatar name={ride.driver?.name} imageUrl={ride.driver?.profileImageUrl} size="large" />
               <div><strong>{ride.driver?.name || "Driver"}</strong><Stars value={ride.driver?.rating || 0} /></div>
             </div>
             <div className="aside-fact"><span>Rating</span><b>{Number(ride.driver?.rating || 0).toFixed(1)} / 5</b></div>

@@ -94,6 +94,7 @@ const OrganizationMembershipPanel = () => {
                     <OrganizationLogo
                       name={membership.organization?.name || "Organization"}
                       shortName={membership.organization?.shortName}
+                      imageUrl={membership.organization?.logoUrl}
                     />
                     <strong>{membership.organization?.name || "Organization unavailable"}</strong>
                     <Status value={displayStatus(membership.status)} />
@@ -147,7 +148,7 @@ const OrganizationMembershipPanel = () => {
               {organization && (
                 <div className="organization-profile">
                   <div className="organization-profile-heading">
-                    <OrganizationLogo name={organization.name} shortName={organization.shortName} />
+                    <OrganizationLogo name={organization.name} shortName={organization.shortName} imageUrl={organization.logoUrl} />
                     <div>
                       <strong>{organization.name}</strong>
                       <p>{[organization.type, organization.city, organization.state].filter(Boolean).join(" · ")}</p>

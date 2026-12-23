@@ -223,7 +223,7 @@ const BookingsPage = () => {
                     <span>Total {Number(booking.totalPrice).toFixed(2)}</span>
                     {ride?.driver?.name && (
                       <span className="booking-driver-line">
-                        <UserAvatar name={ride.driver.name} size="small" />
+                        <UserAvatar name={ride.driver.name} imageUrl={ride.driver.profileImageUrl} size="small" />
                         Driver{" "}
                         {driverId ? (
                           <Link to={`/drivers/${driverId}/reviews`}>{ride.driver.name}</Link>

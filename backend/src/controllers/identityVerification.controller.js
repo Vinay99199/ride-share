@@ -194,7 +194,7 @@ export const createIdentityVerificationController = ({
       };
 
       const users = await UserModel.find(filter)
-        .select("name email organization verificationStatus +identityVerification")
+        .select("name email profileImageUrl organization verificationStatus +identityVerification")
         .sort({ "identityVerification.submittedAt": 1 })
         .lean();
 

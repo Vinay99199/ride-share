@@ -246,6 +246,14 @@ test("organization settings reject identity fields and update only display setti
   }, rejected);
   assert.equal(rejected.statusCode, 400);
 
+  const logoRejected = response();
+  await controller.updateSettings({
+    organizationId: ids.org,
+    user: { _id: ids.admin },
+    body: { logoUrl: "https://example.com/untrusted-logo.png" },
+  }, logoRejected);
+  assert.equal(logoRejected.statusCode, 400);
+
   const updated = response();
   await controller.updateSettings({
     organizationId: ids.org,

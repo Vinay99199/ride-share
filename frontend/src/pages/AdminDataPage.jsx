@@ -698,8 +698,8 @@ const AdminDataPage = () => {
                     const active = item.isActive !== false;
                     return (
                       <tr key={item._id}>
-                        <td><div className="admin-person-cell"><UserAvatar name={item.name} size="small" /><div><strong>{item.name}</strong><br /><span>{item.email}</span><br /><span>{item.phone}</span></div></div></td>
-                        <td>{item.organization?.name ? <div className="admin-organization-cell"><OrganizationLogo name={item.organization.name} shortName={item.organization.shortName} />{item.organization.name}</div> : "—"}</td>
+                        <td><div className="admin-person-cell"><UserAvatar name={item.name} imageUrl={item.profileImageUrl} size="small" /><div><strong>{item.name}</strong><br /><span>{item.email}</span><br /><span>{item.phone}</span></div></div></td>
+                        <td>{item.organization?.name ? <div className="admin-organization-cell"><OrganizationLogo name={item.organization.name} shortName={item.organization.shortName} imageUrl={item.organization.logoUrl} />{item.organization.name}</div> : "—"}</td>
                         <td>
                           {item.role}
                           {user?.role === "superAdmin" && item._id !== user?._id && (
@@ -1110,7 +1110,7 @@ const AdminDataPage = () => {
                   <Table headings={["Organization", "City", "Approval", "Account", "Admin", "Actions"]}>
                     {data.organizations.map((item) => (
                       <tr key={item._id}>
-                        <td><div className="admin-organization-cell"><OrganizationLogo name={item.name} shortName={item.shortName} /><div><strong>{item.name}</strong>{item.shortName && <><br /><span>{item.shortName}</span></>}<br /><span>{item.type}</span></div></div></td>
+                        <td><div className="admin-organization-cell"><OrganizationLogo name={item.name} shortName={item.shortName} imageUrl={item.logoUrl} /><div><strong>{item.name}</strong>{item.shortName && <><br /><span>{item.shortName}</span></>}<br /><span>{item.type}</span></div></div></td>
                         <td>{[item.city, item.state].filter(Boolean).join(", ") || "—"}</td>
                         <td><Status value={item.approvalStatus || "approved"} /></td>
                         <td><Status value={item.isActive === false ? "inactive" : "active"} /></td>
@@ -1171,7 +1171,7 @@ const AdminDataPage = () => {
                 </div>
                 {data?.rides?.rides?.length ? <Table headings={["Driver", "Route", "Departure", "Status", "Details"]}>
                   {data.rides.rides.map((ride) => <tr key={ride._id}>
-                    <td><div className="admin-person-cell"><UserAvatar name={ride.driver?.name} size="small" /><div>{ride.driver?.name || "—"}<br /><span>{ride.driver?.organization?.name || ""}</span></div></div></td>
+                    <td><div className="admin-person-cell"><UserAvatar name={ride.driver?.name} imageUrl={ride.driver?.profileImageUrl} size="small" /><div>{ride.driver?.name || "—"}<br /><span>{ride.driver?.organization?.name || ""}</span></div></div></td>
                     <td><div className="admin-ride-route"><VehicleVisual type={ride.vehicleType} className="admin-vehicle-visual" /><span>{rideLocation(ride, "pickup")} → {rideLocation(ride, "drop")}</span></div></td>
                     <td>{formatDate(ride.departureTime)}</td>
                     <td><Status value={ride.status} /></td>
@@ -1202,8 +1202,8 @@ const AdminDataPage = () => {
                 </SelectField>
                 {data?.bookings?.bookings?.length ? <Table headings={["Passenger", "Driver", "Ride", "Status", "Details"]}>
                   {data.bookings.bookings.map((booking) => <tr key={booking._id}>
-                    <td><div className="admin-person-cell"><UserAvatar name={booking.passenger?.name} size="small" />{booking.passenger?.name || "—"}</div></td>
-                    <td><div className="admin-person-cell"><UserAvatar name={booking.ride?.driver?.name} size="small" />{booking.ride?.driver?.name || "—"}</div></td>
+                    <td><div className="admin-person-cell"><UserAvatar name={booking.passenger?.name} imageUrl={booking.passenger?.profileImageUrl} size="small" />{booking.passenger?.name || "—"}</div></td>
+                    <td><div className="admin-person-cell"><UserAvatar name={booking.ride?.driver?.name} imageUrl={booking.ride?.driver?.profileImageUrl} size="small" />{booking.ride?.driver?.name || "—"}</div></td>
                     <td>{formatDate(booking.ride?.departureTime)}</td>
                     <td><Status value={booking.status} /></td>
                     <td><Button type="button" variant="outline" className="button-small" onClick={() => loadDetails("booking", booking._id)}>View</Button></td>
@@ -1299,7 +1299,7 @@ const AdminDataPage = () => {
                     <Table headings={["Organization", "Status", "Members", "Rides", "Bookings"]}>
                       {data.analytics.organizationActivity.map((organization) => (
                         <tr key={organization._id}>
-                          <td><div className="admin-organization-cell"><OrganizationLogo name={organization.name} />{organization.name || "Unnamed organization"}</div></td>
+                          <td><div className="admin-organization-cell"><OrganizationLogo name={organization.name} imageUrl={organization.logoUrl} />{organization.name || "Unnamed organization"}</div></td>
                           <td><Status value={organization.isActive === false ? "inactive" : "active"} /></td>
                           <td>{Number(organization.users || 0).toLocaleString()}</td>
                           <td>{Number(organization.rides || 0).toLocaleString()}</td>
