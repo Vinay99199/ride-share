@@ -34,6 +34,11 @@ test("API responses include security headers, bounded body parsing, health, and 
     assert.match(refreshResponse.headers.get("set-cookie"), /HttpOnly/i);
     assert.match(refreshResponse.headers.get("set-cookie"), /Path=\/api\/auth/i);
 
+    for (const method of ["GET", "POST"]) {
+      const imageResponse = await fetch(`${baseUrl}/api/images/profile`, { method });
+      assert.equal(imageResponse.status, 401, `${method} /api/images/profile must reach authentication`);
+    }
+
     const missingResponse = await fetch(`${baseUrl}/api/not-a-route`);
     assert.equal(missingResponse.status, 404);
     assert.deepEqual(await missingResponse.json(), {
