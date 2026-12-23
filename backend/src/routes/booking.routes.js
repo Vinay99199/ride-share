@@ -12,11 +12,18 @@ import {
 import passengerDashboard from "../controllers/passengerDashboard.controller.js";
 import protect from "../middleware/auth.middleware.js";
 import requireApprovedDriver from "../middleware/driver.middleware.js";
+import requireOrganizationMembership from "../middleware/organizationMembership.middleware.js";
 import requirePassenger from "../middleware/passenger.middleware.js";
 
 const router = express.Router();
 
-router.post("/", protect, requirePassenger, createBooking);
+router.post(
+  "/",
+  protect,
+  requirePassenger,
+  requireOrganizationMembership,
+  createBooking
+);
 router.get("/passenger-dashboard", protect, requirePassenger, passengerDashboard);
 router.get("/my-bookings", protect, requirePassenger, getMyBookings);
 router.get(

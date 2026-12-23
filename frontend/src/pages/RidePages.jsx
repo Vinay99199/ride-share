@@ -273,6 +273,7 @@ export const RideSearchPage = () => {
 
 export const CreateRidePage = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [form, setForm] = useState({
     pickupLocation: null,
     dropLocation: null,
@@ -348,30 +349,37 @@ export const CreateRidePage = () => {
       <PageHeading eyebrow="DRIVER TOOLS" title="Offer a ride" description="Choose pickup and drop places by searching or selecting them on the map. The backend verifies driver approval and vehicle eligibility." />
       <div className="content-grid create-ride-grid">
         <Panel title="Ride details">
-          <form className="form-stack" onSubmit={submit}>
-            {error && <Notice>{error}</Notice>}
-            <LocationPicker
-              label="Pickup location"
-              required
-              value={form.pickupLocation}
-              onChange={(pickupLocation) => setForm((current) => ({ ...current, pickupLocation }))}
-            />
-            <LocationPicker
-              label="Drop location"
-              required
-              value={form.dropLocation}
-              onChange={(dropLocation) => setForm((current) => ({ ...current, dropLocation }))}
-            />
-            <Field label="Departure time" type="datetime-local" required min={getLocalDateTimeMinimum()} value={form.departureTime} onChange={update("departureTime")} />
-            <div className="form-row">
-              <Field label="Total seats" type="number" min="1" step="1" required value={form.totalSeats} onChange={update("totalSeats")} />
-              <Field label="Price per seat" type="number" min="0" step="any" required value={form.pricePerSeat} onChange={update("pricePerSeat")} />
-            </div>
-            <SelectField label="Vehicle type" value={form.vehicleType} onChange={update("vehicleType")}>
-              <option value="car">Car</option><option value="bike">Bike</option>
-            </SelectField>
-            <Button type="submit" disabled={busy}>{busy ? "Creating ride..." : "Publish ride"} <span>→</span></Button>
-          </form>
+          {user?.organizationMembershipStatus === "active" ? (
+            <form className="form-stack" onSubmit={submit}>
+              {error && <Notice>{error}</Notice>}
+              <LocationPicker
+                label="Pickup location"
+                required
+                value={form.pickupLocation}
+                onChange={(pickupLocation) => setForm((current) => ({ ...current, pickupLocation }))}
+              />
+              <LocationPicker
+                label="Drop location"
+                required
+                value={form.dropLocation}
+                onChange={(dropLocation) => setForm((current) => ({ ...current, dropLocation }))}
+              />
+              <Field label="Departure time" type="datetime-local" required min={getLocalDateTimeMinimum()} value={form.departureTime} onChange={update("departureTime")} />
+              <div className="form-row">
+                <Field label="Total seats" type="number" min="1" step="1" required value={form.totalSeats} onChange={update("totalSeats")} />
+                <Field label="Price per seat" type="number" min="0" step="any" required value={form.pricePerSeat} onChange={update("pricePerSeat")} />
+              </div>
+              <SelectField label="Vehicle type" value={form.vehicleType} onChange={update("vehicleType")}>
+                <option value="car">Car</option><option value="bike">Bike</option>
+              </SelectField>
+              <Button type="submit" disabled={busy}>{busy ? "Creating ride..." : "Publish ride"} <span>→</span></Button>
+            </form>
+          ) : (
+            <Notice type="info">
+              Join an organization and wait for approval before you can create rides.{" "}
+              <Link to="/profile">Manage organization membership</Link>
+            </Notice>
+          )}
         </Panel>
         <Panel title="Before publishing" className="ride-guidance">
           <div className="guidance-step"><span>01</span><div><b>Choose exact places</b><p>Search by name or address, or move the map pin. Coordinates are saved automatically.</p></div></div>
@@ -849,6 +857,7 @@ export const RideDetailsPage = () => {
   const bookingEligible =
     (["user", "passenger"].includes(user?.role) ||
       (user?.role === "driver" && driverApplication?.status === "approved")) &&
+    user?.organizationMembershipStatus === "active" &&
     !isDriver &&
     ride?.status === "scheduled" &&
     !ride?.startedAt &&
@@ -947,7 +956,12 @@ export const RideDetailsPage = () => {
                 </div>
               ) : (
                 <p className="muted">
-                  {ride.driver?._id === currentUserId
+                  {user?.organizationMembershipStatus !== "active" ? (
+                    <>
+                      Join an organization and wait for approval before you can book rides.{" "}
+                      <Link to="/profile">Manage organization membership</Link>
+                    </>
+                  ) : ride.driver?._id === currentUserId
                     ? "You cannot book your own ride."
                     : "This ride is not currently eligible for a new booking."}
                 </p>

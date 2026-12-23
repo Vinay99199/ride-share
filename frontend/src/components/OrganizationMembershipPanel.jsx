@@ -122,7 +122,7 @@ const OrganizationMembershipPanel = () => {
             <EmptyState
               illustration="campus"
               title="Not part of an organization yet"
-              description="Organization membership is optional. Your account can use public AVONEX features without joining."
+              description="Join an organization and get approved before booking rides or offering rides."
             />
           )}
           {!blocksRequest && (

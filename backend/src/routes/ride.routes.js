@@ -17,13 +17,20 @@ import {
 } from "../controllers/tracking.controller.js";
 import protect from "../middleware/auth.middleware.js";
 import requireApprovedDriver from "../middleware/driver.middleware.js";
+import requireOrganizationMembership from "../middleware/organizationMembership.middleware.js";
 import requirePassenger from "../middleware/passenger.middleware.js";
 
 const router = express.Router();
 
 router.get("/search", protect, requirePassenger, searchRides);
 router.get("/", protect, getAvailableRides);
-router.post("/", protect, requireApprovedDriver, createRide);
+router.post(
+  "/",
+  protect,
+  requireApprovedDriver,
+  requireOrganizationMembership,
+  createRide
+);
 router.get("/my-rides", protect, requireApprovedDriver, getMyRides);
 router.post("/:rideId/start", protect, requireApprovedDriver, startRide);
 router.post(
