@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { organizationAdminsApi } from "../api/organizationAdmins";
 import SidebarIcon from "./SidebarIcon";
 import { UserAvatar } from "./VisualAssets";
+import { RouteTransition, ToastNotification } from "./Motion";
 
 export const Layout = () => {
   const { t } = useTranslation();
@@ -324,20 +325,20 @@ export const Layout = () => {
               Notification status could not be refreshed: {notificationError}
             </div>
           )}
-          <Outlet />
+          <RouteTransition routeKey={location.pathname}>
+            <Outlet />
+          </RouteTransition>
         </main>
       </div>
 
       {!hideFooter && <Footer organizationNavigation={visibleLinks} />}
 
-      {toast && (
-        <button className="toast-card" onClick={dismissNotification} type="button">
-          <span className="toast-kicker">{t("common.ui.labels.newNotification")}</span>
-          <strong>{toast.title}</strong>
-          <span>{toast.message}</span>
-          <span className="toast-close" onClick={(event) => { event.stopPropagation(); dismissToast(); }}>×</span>
-        </button>
-      )}
+      <ToastNotification
+        toast={toast}
+        onClick={dismissNotification}
+        onDismiss={dismissToast}
+        label={t("common.ui.labels.newNotification")}
+      />
     </div>
   );
 };

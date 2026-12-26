@@ -19,6 +19,12 @@ import {
   formatDate,
   rideLocation,
 } from "../components/UI";
+import {
+  AnimatedCounter,
+  ScrollReveal,
+  StaggerGroup,
+  StaggerItem,
+} from "../components/Motion";
 
 const pageTitles = {
   users: "User management",
@@ -826,14 +832,14 @@ const AdminDataPage = () => {
           {section === "organization-applications" && (
             <div className="admin-data-grid">
               {data?.statistics && (
-                <div className="admin-stats-grid">
+                <StaggerGroup className="admin-stats-grid">
                   {Object.entries(data.statistics).map(([label, value]) => (
-                    <Panel key={label} className="stat-card">
+                    <StaggerItem as="article" key={label} className="panel stat-card">
                       <span>{label.replaceAll(/([A-Z])/g, " $1")}</span>
-                      <strong>{typeof value === "number" ? value.toLocaleString() : value}</strong>
-                    </Panel>
+                      <strong>{typeof value === "number" ? <AnimatedCounter value={value} /> : value}</strong>
+                    </StaggerItem>
                   ))}
-                </div>
+                </StaggerGroup>
               )}
               <Panel title="Legacy organization applications">
                 <Notice type="info">
@@ -1253,7 +1259,7 @@ const AdminDataPage = () => {
 
           {section === "analytics" && (
             <>
-              <div className="stat-grid platform-owner-stat-grid">
+              <StaggerGroup className="stat-grid platform-owner-stat-grid">
                 {Object.entries(data?.dashboard || {}).map(([key, value]) => {
                   const metric = platformMetrics[key] || {
                     label: key.replaceAll(/([A-Z])/g, " $1"),
@@ -1267,18 +1273,25 @@ const AdminDataPage = () => {
                     : value;
 
                   return (
-                    <Panel key={key} className="stat-card platform-owner-stat-card">
+                    <StaggerItem as="article" key={key} className="panel stat-card platform-owner-stat-card">
                       <div className="platform-owner-stat-heading">
                         <span className="platform-owner-stat-label">{metric.label}</span>
                         <span className="platform-owner-stat-mark" aria-hidden="true">{metric.mark}</span>
                       </div>
-                      <strong>{formattedValue}</strong>
+                      <strong>{typeof value === "number"
+                        ? <AnimatedCounter
+                            value={value}
+                            formatValue={key === "averageRating"
+                              ? (current) => current.toFixed(2)
+                              : (current) => current.toLocaleString()}
+                          />
+                        : formattedValue}</strong>
                       <small>{metric.detail}</small>
-                    </Panel>
+                    </StaggerItem>
                   );
                 })}
-              </div>
-              <div className="admin-analytics-grid platform-owner-analytics-grid">
+              </StaggerGroup>
+              <ScrollReveal className="admin-analytics-grid platform-owner-analytics-grid">
                 <TrendPanel
                   title="Registration trends"
                   records={data?.analytics?.registrationTrends}
@@ -1311,7 +1324,7 @@ const AdminDataPage = () => {
                     <EmptyState title="No organization activity" description="Organization members, rides, and bookings will appear here." />
                   )}
                 </Panel>
-              </div>
+              </ScrollReveal>
             </>
           )}
 

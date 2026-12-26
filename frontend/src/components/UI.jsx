@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { formatDate as formatLocaleDate } from "../i18n";
 import { translateStaticCopy } from "../i18n/staticCopy";
+import { getFormAutocomplete } from "../utils/formAutocomplete";
+import { motion, useReducedMotion } from "motion/react";
 import {
   Illustration,
   PhotoImage,
@@ -41,8 +43,14 @@ export const PhotoHero = ({
   className = "",
 }) => {
   const { t } = useTranslation();
+  const reduceMotion = useReducedMotion();
   return (
-  <section className={`photo-hero ${className}`.trim()}>
+  <motion.section
+    className={`photo-hero ${className}`.trim()}
+    initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+    animate={{ opacity: 1, y: 0 }}
+    transition={{ duration: reduceMotion ? 0 : 0.38, ease: [0.22, 1, 0.36, 1] }}
+  >
     <PhotoImage
       kind={image}
       className="photo-hero-image"
@@ -57,7 +65,7 @@ export const PhotoHero = ({
     </div>
     {action && <div className="photo-hero-action">{action}</div>}
     {note && <span className="photo-hero-note">{note}</span>}
-  </section>
+  </motion.section>
   );
 };
 
@@ -71,16 +79,23 @@ export const Button = ({ children, variant = "primary", className = "", ...props
 };
 
 export const Notice = ({ type = "error", children, onClose }) => {
+  const reduceMotion = useReducedMotion();
   if (!children) return null;
   return (
-    <div className={`notice notice-${type}`} role={type === "error" ? "alert" : "status"}>
+    <motion.div
+      className={`notice notice-${type}`}
+      role={type === "error" ? "alert" : "status"}
+      initial={reduceMotion ? false : { opacity: 0, y: 5 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: reduceMotion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
+    >
       <span>{children}</span>
       {onClose && (
         <button className="notice-close" type="button" onClick={onClose} aria-label="Dismiss">
           ×
         </button>
       )}
-    </div>
+    </motion.div>
   );
 };
 
@@ -94,6 +109,14 @@ export const Spinner = ({ label = "Loading..." }) => {
   );
 };
 
+export const Skeleton = ({ width = "100%", height = "1rem", className = "" }) => (
+  <span
+    className={`skeleton ${className}`.trim()}
+    style={{ width, height }}
+    aria-hidden="true"
+  />
+);
+
 export const EmptyState = ({
   title,
   description,
@@ -102,8 +125,14 @@ export const EmptyState = ({
   photo,
 }) => {
   const { t } = useTranslation();
+  const reduceMotion = useReducedMotion();
   return (
-  <div className="empty-state">
+  <motion.div
+    className="empty-state"
+    initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+    animate={{ opacity: 1, y: 0 }}
+    transition={{ duration: reduceMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] }}
+  >
     {photo ? (
       <figure className="empty-state-photo-wrap">
         <PhotoImage
@@ -124,7 +153,7 @@ export const EmptyState = ({
     <h3>{translateStaticCopy(t, title)}</h3>
     {description && <p>{translateStaticCopy(t, description)}</p>}
     {action}
-  </div>
+  </motion.div>
   );
 };
 
@@ -139,6 +168,7 @@ export const Table = ({ headings = [], children }) => (
 
 export const Status = ({ value }) => {
   const { t } = useTranslation();
+  const reduceMotion = useReducedMotion();
   const status = String(value || "unknown");
   const normalized = status.toLowerCase();
   const translatableStatuses = new Set([
@@ -146,11 +176,17 @@ export const Status = ({ value }) => {
     "confirmed", "cancelled", "completed", "reviewed", "resolved",
   ]);
   return (
-    <span className={`status status-${normalized}`}>
+    <motion.span
+      key={normalized}
+      className={`status status-${normalized}`}
+      initial={reduceMotion ? false : { opacity: 0, scale: 0.97 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+    >
       {translatableStatuses.has(normalized)
         ? t(`common.ui.options.${normalized}`)
         : status.replaceAll("_", " ")}
-    </span>
+    </motion.span>
   );
 };
 
@@ -231,6 +267,7 @@ export const Field = ({ label, hint, ...props }) => {
   const translatedHint = translateStaticCopy(t, hint);
   const translatedProps = {
     ...props,
+    autoComplete: getFormAutocomplete(label, props.type, props.autoComplete),
     ...(typeof props.placeholder === "string"
       ? { placeholder: translateStaticCopy(t, props.placeholder) }
       : {}),
@@ -270,7 +307,7 @@ export const PasswordField = ({
         <input
           {...props}
           type={visible ? "text" : "password"}
-          autoComplete={props.autoComplete || "new-password"}
+          autoComplete={getFormAutocomplete(label, "password", props.autoComplete)}
         />
         <button
           className="password-visibility-toggle"

@@ -1,43 +1,25 @@
-import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { motion, useReducedMotion } from "motion/react";
 import Footer from "../components/Footer";
 import AvonexLogo from "../components/AvonexLogo";
 import ThemeSwitcher from "../components/ThemeSwitcher";
 import { PhotoImage } from "../components/VisualAssets";
+import { ScrollReveal, StaggerGroup, StaggerItem } from "../components/Motion";
 
 const RevealSection = ({ id, className = "", children }) => {
-  const sectionRef = useRef(null);
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    if (
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
-      !("IntersectionObserver" in window)
-    ) {
-      setVisible(true);
-      return undefined;
-    }
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-        setVisible(true);
-        observer.unobserve(entry.target);
-      },
-      { threshold: 0.12, rootMargin: "0px 0px -36px 0px" }
-    );
-    if (sectionRef.current) observer.observe(sectionRef.current);
-    return () => observer.disconnect();
-  }, []);
+  const reduceMotion = useReducedMotion();
 
   return (
-    <section
+    <motion.section
       id={id}
-      ref={sectionRef}
-      className={`landing-reveal ${visible ? "is-visible" : ""} ${className}`.trim()}
+      className={`landing-reveal ${className}`.trim()}
+      initial={reduceMotion ? false : { opacity: 0, y: 20 }}
+      whileInView={reduceMotion ? undefined : { opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.12, margin: "0px 0px -36px 0px" }}
+      transition={{ duration: reduceMotion ? 0 : 0.52, ease: [0.22, 1, 0.36, 1] }}
     >
       {children}
-    </section>
+    </motion.section>
   );
 };
 
@@ -117,29 +99,29 @@ const LandingPage = () => (
             </p>
           </div>
           <div className="landing-how-grid">
-            <div className="landing-steps">
-              <article className="landing-step">
+            <StaggerGroup className="landing-steps">
+              <StaggerItem as="article" className="landing-step">
                 <span>01</span>
                 <div>
                   <h3>Choose your route</h3>
                   <p>Search available rides by place, date, and seats needed.</p>
                 </div>
-              </article>
-              <article className="landing-step">
+              </StaggerItem>
+              <StaggerItem as="article" className="landing-step">
                 <span>02</span>
                 <div>
                   <h3>Request a seat</h3>
                   <p>Review the ride details and send a booking request.</p>
                 </div>
-              </article>
-              <article className="landing-step">
+              </StaggerItem>
+              <StaggerItem as="article" className="landing-step">
                 <span>03</span>
                 <div>
                   <h3>Coordinate your trip</h3>
                   <p>Keep booking updates and ride information together.</p>
                 </div>
-              </article>
-            </div>
+              </StaggerItem>
+            </StaggerGroup>
             <figure className="landing-how-photo">
               <PhotoImage
                 kind="passengerJourney"
@@ -156,8 +138,8 @@ const LandingPage = () => (
             <span className="landing-section-eyebrow">BUILT AROUND YOUR COMMUNITY</span>
             <h2>Made for the journeys that bring people together.</h2>
           </div>
-          <div className="landing-audience-grid">
-            <article className="landing-audience-card">
+          <StaggerGroup className="landing-audience-grid">
+            <StaggerItem as="article" className="landing-audience-card">
               <PhotoImage
                 kind="campusLife"
                 className="landing-audience-image"
@@ -170,8 +152,8 @@ const LandingPage = () => (
                 <p>Discover shared rides and request an available seat for your journey.</p>
                 <Link to="/register?role=passenger">Explore passenger access <span aria-hidden="true">→</span></Link>
               </div>
-            </article>
-            <article className="landing-audience-card">
+            </StaggerItem>
+            <StaggerItem as="article" className="landing-audience-card">
               <PhotoImage
                 kind="employeeCommute"
                 className="landing-audience-image"
@@ -184,8 +166,8 @@ const LandingPage = () => (
                 <p>Use your organization’s access when a workspace is available to you.</p>
                 <Link to="/organization-access">Explore organization access <span aria-hidden="true">→</span></Link>
               </div>
-            </article>
-            <article className="landing-audience-card">
+            </StaggerItem>
+            <StaggerItem as="article" className="landing-audience-card">
               <PhotoImage
                 kind="officeBuilding"
                 className="landing-audience-image"
@@ -198,8 +180,8 @@ const LandingPage = () => (
                 <p>Manage members and delegated access through organization workflows.</p>
                 <Link to="/organization-access">Organization access <span aria-hidden="true">→</span></Link>
               </div>
-            </article>
-          </div>
+            </StaggerItem>
+          </StaggerGroup>
           <div className="landing-driver-feature">
             <PhotoImage
               kind="driver"
@@ -226,36 +208,36 @@ const LandingPage = () => (
             </p>
           </div>
           <div className="landing-feature-layout">
-            <div className="landing-feature-list">
-              <article>
+            <StaggerGroup className="landing-feature-list">
+              <StaggerItem as="article">
                 <span>01</span>
                 <div>
                   <h3>Identity verification and driver review</h3>
                   <p>Identity decisions and driver applications follow explicit review workflows.</p>
                 </div>
-              </article>
-              <article>
+              </StaggerItem>
+              <StaggerItem as="article">
                 <span>02</span>
                 <div>
                   <h3>Organization-based access</h3>
                   <p>Member access and delegated operations follow assigned permissions.</p>
                 </div>
-              </article>
-              <article>
+              </StaggerItem>
+              <StaggerItem as="article">
                 <span>03</span>
                 <div>
                   <h3>Connected ride sharing</h3>
                   <p>Ride details, seat requests, and booking updates stay linked to the trip.</p>
                 </div>
-              </article>
-              <article>
+              </StaggerItem>
+              <StaggerItem as="article">
                 <span>04</span>
                 <div>
                   <h3>Role-aware controls</h3>
                   <p>Each workspace presents actions based on the account’s role and access.</p>
                 </div>
-              </article>
-            </div>
+              </StaggerItem>
+            </StaggerGroup>
             <figure className="landing-feature-photo">
               <PhotoImage
                 kind="passenger"
@@ -294,7 +276,11 @@ const LandingPage = () => (
           </figure>
         </RevealSection>
 
-        <section className="landing-final-cta" aria-labelledby="landing-final-title">
+        <ScrollReveal
+          as="section"
+          className="landing-final-cta"
+          aria-labelledby="landing-final-title"
+        >
           <div>
             <span className="landing-section-eyebrow">YOUR NEXT JOURNEY STARTS HERE</span>
             <h2 id="landing-final-title">Find your place in the journey.</h2>
@@ -305,7 +291,7 @@ const LandingPage = () => (
             <Link className="button button-outline" to="/register?role=driver">Driver</Link>
             <Link className="button button-outline" to="/organization-access">Organization</Link>
           </div>
-        </section>
+        </ScrollReveal>
       </div>
     </main>
     <Footer variant="public" />

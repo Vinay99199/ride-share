@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import AvonexLogo from "./AvonexLogo";
 import { PhotoImage } from "./VisualAssets";
 import { getFooterConfig } from "../utils/footerNavigation";
+import { motion, useReducedMotion } from "motion/react";
 
 const labelTranslationKeys = {
   Home: "common.ui.footer.home",
@@ -40,6 +41,7 @@ const Footer = ({
 }) => {
   const { t } = useTranslation();
   const { user, driverApplication } = useAuth();
+  const reduceMotion = useReducedMotion();
   const { groups, homeTo, isPublic } = getFooterConfig({
     variant,
     user,
@@ -58,7 +60,13 @@ const Footer = ({
   };
 
   return (
-    <footer className={`avonex-footer ${isPublic ? "public-footer" : "role-footer"}`}>
+    <motion.footer
+      className={`avonex-footer ${isPublic ? "public-footer" : "role-footer"}`}
+      initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+      whileInView={reduceMotion ? undefined : { opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.04 }}
+      transition={{ duration: reduceMotion ? 0 : 0.36, ease: [0.22, 1, 0.36, 1] }}
+    >
       {isPublic && (
         <div className="footer-cta-wrap">
           <section className="footer-cta" aria-labelledby="footer-cta-title">
@@ -106,7 +114,7 @@ const Footer = ({
           </div>
         </div>
       </div>
-    </footer>
+    </motion.footer>
   );
 };
 

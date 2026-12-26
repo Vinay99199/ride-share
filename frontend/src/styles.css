@@ -1552,7 +1552,10 @@ html, body, #root { min-height: 100%; }
   cursor: pointer;
   font-size: .72rem;
   font-weight: 700;
+  transition: color .16s ease, background-color .16s ease, transform .16s ease;
 }
+.password-visibility-toggle:hover:not(:disabled) { transform: translateY(-1px); }
+.password-visibility-toggle:active:not(:disabled) { transform: scale(.97); }
 .password-confirmation-error { color: var(--color-danger); font-size: .75rem; }
 :root[data-theme="dark"] .password-visibility-toggle {
   border: 1px solid var(--color-border-strong);
@@ -3159,9 +3162,6 @@ body {
     radial-gradient(ellipse at 78% 18%, rgba(198, 219, 171, .48), transparent 34%),
     linear-gradient(135deg, #10243a 0%, #216a63 58%, #9da967 100%);
 }
-.page {
-  animation: avonex-page-in .24s ease-out both;
-}
 .loading-state {
   animation: avonex-page-in .24s ease-out both;
 }
@@ -3384,13 +3384,6 @@ body {
 }
 .landing-reveal {
   padding: clamp(66px, 8vw, 112px) 0;
-  opacity: 0;
-  transform: translateY(22px);
-  transition: opacity .65s ease, transform .65s cubic-bezier(.2, .7, .2, 1);
-}
-.landing-reveal.is-visible {
-  opacity: 1;
-  transform: translateY(0);
 }
 .landing-section-heading {
   max-width: 740px;
@@ -3862,6 +3855,179 @@ body {
   }
   .landing-how-photo:hover img,
   .landing-trust-photo:hover img {
+    transform: none;
+  }
+}
+
+.route-transition {
+  width: 100%;
+  min-width: 0;
+  transform-origin: top center;
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(0) scale(.985);
+}
+
+.panel,
+.organization-profile,
+.admin-application,
+.driver-booking-card,
+.passenger-tracking-card,
+.notification-card {
+  transition:
+    transform .18s ease,
+    box-shadow .18s ease,
+    border-color .18s ease,
+    background-color .18s ease,
+    color .18s ease;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .panel:hover,
+  .organization-profile:hover,
+  .admin-application:hover,
+  .driver-booking-card:hover,
+  .passenger-tracking-card:hover,
+  .notification-card:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--color-shadow);
+  }
+}
+
+.status,
+.ride-history-tab,
+.registration-mode-switch > button {
+  transition:
+    color .18s ease,
+    background-color .18s ease,
+    border-color .18s ease,
+    box-shadow .18s ease,
+    transform .18s ease;
+}
+
+.notice {
+  transform-origin: top center;
+}
+
+.admin-table tbody tr {
+  animation: avonex-row-enter .22s ease-out both;
+}
+
+.notification-row,
+.passenger-notification-row,
+.passenger-activity-row {
+  animation: avonex-row-enter .22s ease-out both;
+}
+
+.admin-application {
+  animation: avonex-card-enter .3s ease-out both;
+}
+
+.skeleton {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 4px;
+  background:
+    linear-gradient(
+      100deg,
+      var(--color-surface-subtle) 18%,
+      var(--color-border) 42%,
+      var(--color-surface-subtle) 64%
+    );
+  background-size: 220% 100%;
+  animation: avonex-skeleton-shimmer 1.4s ease-in-out infinite;
+  vertical-align: middle;
+}
+
+.stat-skeleton {
+  min-width: 2ch;
+}
+
+.landing-hero::before {
+  position: absolute;
+  z-index: -1;
+  top: -25%;
+  right: -9%;
+  width: min(52vw, 600px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, rgba(89, 150, 128, .18), transparent 68%);
+  content: "";
+  pointer-events: none;
+  animation: avonex-hero-glow 18s ease-in-out infinite alternate;
+}
+
+.landing-hero::after {
+  position: absolute;
+  z-index: -1;
+  right: 7%;
+  bottom: 11%;
+  width: min(32vw, 360px);
+  height: 92px;
+  border: 1px solid rgba(201, 227, 156, .2);
+  border-right-color: transparent;
+  border-left-color: transparent;
+  border-radius: 50%;
+  content: "";
+  opacity: .7;
+  pointer-events: none;
+  transform: rotate(-17deg);
+  animation: avonex-hero-route 12s ease-in-out infinite alternate;
+}
+
+:root[data-theme] .app-shell,
+:root[data-theme] .topbar,
+:root[data-theme] .sidebar,
+:root[data-theme] .panel,
+:root[data-theme] .stat-card,
+:root[data-theme] .ride-card,
+:root[data-theme] .toast-card,
+:root[data-theme] .field input,
+:root[data-theme] .field select,
+:root[data-theme] .field textarea {
+  transition:
+    transform .18s ease,
+    background-color .18s ease,
+    color .18s ease,
+    border-color .18s ease,
+    box-shadow .18s ease;
+}
+
+@keyframes avonex-row-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes avonex-card-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes avonex-skeleton-shimmer {
+  to { background-position: -220% 0; }
+}
+
+@keyframes avonex-hero-glow {
+  from { opacity: .4; transform: translate3d(0, 0, 0) scale(.96); }
+  to { opacity: .8; transform: translate3d(-18px, 12px, 0) scale(1.04); }
+}
+
+@keyframes avonex-hero-route {
+  from { opacity: .32; transform: translate3d(0, 0, 0) rotate(-17deg); }
+  to { opacity: .7; transform: translate3d(-12px, -7px, 0) rotate(-14deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .landing-hero::before,
+  .landing-hero::after {
+    animation: none;
+  }
+
+  .landing-hero::after {
     transform: none;
   }
 }

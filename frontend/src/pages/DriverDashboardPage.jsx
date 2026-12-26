@@ -13,9 +13,11 @@ import {
   PhotoHero,
   Panel,
   RideCard,
+  Skeleton,
   Spinner,
   formatDate,
 } from "../components/UI";
+import { AnimatedCounter, StaggerGroup, StaggerItem } from "../components/Motion";
 import { useAuth, userId } from "../context/AuthContext";
 import { calculateEstimatedEarnings } from "../utils/driverEarnings";
 
@@ -121,15 +123,15 @@ const DriverDashboardPage = () => {
         </Link>
       </div>
 
-      <div className="stat-grid driver-stat-grid">
-        <div className="stat-card"><span>TOTAL RIDES</span><strong>{loading ? "—" : metrics.totalRides}</strong><small>All statuses</small></div>
-        <div className="stat-card"><span>UPCOMING</span><strong>{loading ? "—" : metrics.upcomingRides}</strong><small>Scheduled and not started</small></div>
-        <div className="stat-card"><span>ACTIVE</span><strong>{loading ? "—" : metrics.activeRides}</strong><small>Started rides</small></div>
-        <div className="stat-card"><span>PENDING REQUESTS</span><strong>{loading ? "—" : metrics.pendingRequests}</strong><small>Awaiting your decision</small></div>
-        <div className="stat-card"><span>COMPLETED</span><strong>{loading ? "—" : metrics.completedRides}</strong><small>Ride history</small></div>
-        <div id="earnings" className="stat-card"><span>ESTIMATED EARNINGS</span><strong>{loading || error ? "—" : metrics.estimatedEarnings.toFixed(2)}</strong><small>Confirmed fares on completed rides</small></div>
-        <div className="stat-card"><span>DRIVER RATING</span><strong>{Number(ratingAverage).toFixed(1)}<small className="stat-suffix"> / 5</small></strong><small>{ratingCount} received reviews</small></div>
-      </div>
+      <StaggerGroup className="stat-grid driver-stat-grid">
+        <StaggerItem className="stat-card"><span>TOTAL RIDES</span><strong>{loading ? <Skeleton width="58%" height="1em" /> : <AnimatedCounter value={metrics.totalRides} />}</strong><small>All statuses</small></StaggerItem>
+        <StaggerItem className="stat-card"><span>UPCOMING</span><strong>{loading ? <Skeleton width="58%" height="1em" /> : <AnimatedCounter value={metrics.upcomingRides} />}</strong><small>Scheduled and not started</small></StaggerItem>
+        <StaggerItem className="stat-card"><span>ACTIVE</span><strong>{loading ? <Skeleton width="58%" height="1em" /> : <AnimatedCounter value={metrics.activeRides} />}</strong><small>Started rides</small></StaggerItem>
+        <StaggerItem className="stat-card"><span>PENDING REQUESTS</span><strong>{loading ? <Skeleton width="58%" height="1em" /> : <AnimatedCounter value={metrics.pendingRequests} />}</strong><small>Awaiting your decision</small></StaggerItem>
+        <StaggerItem className="stat-card"><span>COMPLETED</span><strong>{loading ? <Skeleton width="58%" height="1em" /> : <AnimatedCounter value={metrics.completedRides} />}</strong><small>Ride history</small></StaggerItem>
+        <StaggerItem id="earnings" className="stat-card"><span>ESTIMATED EARNINGS</span><strong>{loading ? <Skeleton width="72%" height="1em" /> : error ? "—" : <AnimatedCounter value={metrics.estimatedEarnings} formatValue={(value) => value.toFixed(2)} />}</strong><small>Confirmed fares on completed rides</small></StaggerItem>
+        <StaggerItem className="stat-card"><span>DRIVER RATING</span><strong><AnimatedCounter value={ratingAverage} formatValue={(value) => value.toFixed(1)} /><small className="stat-suffix"> / 5</small></strong><small>{ratingCount} received reviews</small></StaggerItem>
+      </StaggerGroup>
       <p className="field-note">
         Estimated from confirmed bookings on completed rides. AVONEX does not currently collect fares or process driver payouts.
       </p>

@@ -7,6 +7,7 @@ import LocationPicker from "../components/LocationPicker";
 import OrganizationMembershipPanel from "../components/OrganizationMembershipPanel";
 import { useAuth } from "../context/AuthContext";
 import { useSocket } from "../context/SocketContext";
+import { AnimatedCounter } from "../components/Motion";
 import {
   Button,
   EmptyState,
@@ -187,15 +188,15 @@ const DashboardPage = () => {
       ) : (
         <>
           <div className="stat-grid passenger-stat-grid">
-            <Link className="stat-card stat-card-link" to="/bookings"><span>TOTAL BOOKINGS</span><strong>{stats.totalBookings}</strong><small>All booking statuses <b>→</b></small></Link>
-            <Link className="stat-card stat-card-link" to="/bookings?status=pending"><span>PENDING</span><strong>{stats.pendingRequests}</strong><small>Awaiting driver confirmation <b>→</b></small></Link>
-            <Link className="stat-card stat-card-link" to="/bookings?status=confirmed"><span>CONFIRMED</span><strong>{stats.confirmedBookings}</strong><small>Seat requests accepted <b>→</b></small></Link>
-            <div className="stat-card"><span>UPCOMING RIDES</span><strong>{stats.upcomingRides}</strong><small>Confirmed and not started</small></div>
-            <Link className="stat-card stat-card-link" to="/live-tracking"><span>ACTIVE RIDES</span><strong>{stats.activeRides}</strong><small>Track a current trip <b>→</b></small></Link>
-            <Link className="stat-card stat-card-link" to="/bookings?status=completed"><span>COMPLETED</span><strong>{stats.completedRides}</strong><small>{stats.totalRidesTravelled} rides travelled <b>→</b></small></Link>
-            <Link className="stat-card stat-card-link" to="/bookings?status=cancelled"><span>CANCELLED / REJECTED</span><strong>{stats.cancelledOrRejectedBookings}</strong><small>Booking and ride outcomes <b>→</b></small></Link>
-            <Link className="stat-card stat-card-link" to="/ratings"><span>REVIEWS GIVEN</span><strong>{stats.reviewsGiven}</strong><small>{averageRatingGivenLabel} <b>→</b></small></Link>
-            <Link className="stat-card stat-card-link" to="/notifications"><span>UNREAD UPDATES</span><strong>{unreadCount}</strong><small>View notifications <b>→</b></small></Link>
+            <Link className="stat-card stat-card-link" to="/bookings"><span>TOTAL BOOKINGS</span><strong><AnimatedCounter value={stats.totalBookings} /></strong><small>All booking statuses <b>→</b></small></Link>
+            <Link className="stat-card stat-card-link" to="/bookings?status=pending"><span>PENDING</span><strong><AnimatedCounter value={stats.pendingRequests} /></strong><small>Awaiting driver confirmation <b>→</b></small></Link>
+            <Link className="stat-card stat-card-link" to="/bookings?status=confirmed"><span>CONFIRMED</span><strong><AnimatedCounter value={stats.confirmedBookings} /></strong><small>Seat requests accepted <b>→</b></small></Link>
+            <div className="stat-card"><span>UPCOMING RIDES</span><strong><AnimatedCounter value={stats.upcomingRides} /></strong><small>Confirmed and not started</small></div>
+            <Link className="stat-card stat-card-link" to="/live-tracking"><span>ACTIVE RIDES</span><strong><AnimatedCounter value={stats.activeRides} /></strong><small>Track a current trip <b>→</b></small></Link>
+            <Link className="stat-card stat-card-link" to="/bookings?status=completed"><span>COMPLETED</span><strong><AnimatedCounter value={stats.completedRides} /></strong><small>{stats.totalRidesTravelled} rides travelled <b>→</b></small></Link>
+            <Link className="stat-card stat-card-link" to="/bookings?status=cancelled"><span>CANCELLED / REJECTED</span><strong><AnimatedCounter value={stats.cancelledOrRejectedBookings} /></strong><small>Booking and ride outcomes <b>→</b></small></Link>
+            <Link className="stat-card stat-card-link" to="/ratings"><span>REVIEWS GIVEN</span><strong><AnimatedCounter value={stats.reviewsGiven} /></strong><small>{averageRatingGivenLabel} <b>→</b></small></Link>
+            <Link className="stat-card stat-card-link" to="/notifications"><span>UNREAD UPDATES</span><strong><AnimatedCounter value={unreadCount} /></strong><small>View notifications <b>→</b></small></Link>
           </div>
 
           <div className="passenger-quick-actions">

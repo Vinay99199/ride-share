@@ -11,6 +11,7 @@ import LanguageSwitcher from "../components/LanguageSwitcher";
 import { organizationsApi } from "../api/organizations";
 import { organizationAdminsApi } from "../api/organizationAdmins";
 import { getPasswordConfirmationError } from "../utils/passwordConfirmation";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 const AuthShell = ({
   eyebrow,
@@ -20,43 +21,51 @@ const AuthShell = ({
   footnote,
   photo = "carpool",
   topControls,
-}) => (
-  <main className="auth-page">
-    <div className="auth-story">
-      <Link to="/login" className="brand brand-light">
-        <AvonexLogo />
-      </Link>
-      <div className="auth-story-copy">
-        <span className="eyebrow eyebrow-light">MOVE WITH YOUR COMMUNITY</span>
-        <h1>Good journeys<br />are shared.</h1>
-        <p>Find a seat, meet your people, and make every trip count.</p>
-        <div className="auth-route-decoration"><i /><i /><i /></div>
+}) => {
+  const reduceMotion = useReducedMotion();
+  return (
+    <motion.main
+      className="auth-page"
+      initial={reduceMotion ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: reduceMotion ? 0 : 0.3 }}
+    >
+      <div className="auth-story">
+        <Link to="/login" className="brand brand-light">
+          <AvonexLogo />
+        </Link>
+        <div className="auth-story-copy">
+          <span className="eyebrow eyebrow-light">MOVE WITH YOUR COMMUNITY</span>
+          <h1>Good journeys<br />are shared.</h1>
+          <p>Find a seat, meet your people, and make every trip count.</p>
+          <div className="auth-route-decoration"><i /><i /><i /></div>
+        </div>
+        {photo && (
+          <PhotoImage
+            kind={photo}
+            className="auth-hero-photo"
+            priority
+            decorative
+          />
+        )}
+        <span className="auth-story-foot">Designed for the journeys that bring us together.</span>
       </div>
-      {photo && (
-        <PhotoImage
-          kind={photo}
-          className="auth-hero-photo"
-          priority
-          decorative
-        />
-      )}
-      <span className="auth-story-foot">Designed for the journeys that bring us together.</span>
-    </div>
-    <section className={`auth-panel${topControls ? " auth-panel-with-controls" : ""}`}>
-      <div className="auth-language-switcher">
-        {topControls}
-        <LanguageSwitcher compact />
-      </div>
-      <div className="auth-card">
-        <span className="eyebrow">{eyebrow}</span>
-        <h2>{title}</h2>
-        <p className="auth-caption">{caption}</p>
-        {children}
-        {footnote && <div className="auth-footnote">{footnote}</div>}
-      </div>
-    </section>
-  </main>
-);
+      <section className={`auth-panel${topControls ? " auth-panel-with-controls" : ""}`}>
+        <div className="auth-language-switcher">
+          {topControls}
+          <LanguageSwitcher compact />
+        </div>
+        <div className="auth-card">
+          <span className="eyebrow">{eyebrow}</span>
+          <h2>{title}</h2>
+          <p className="auth-caption">{caption}</p>
+          {children}
+          {footnote && <div className="auth-footnote">{footnote}</div>}
+        </div>
+      </section>
+    </motion.main>
+  );
+};
 
 export const LoginPage = () => {
   const { t } = useTranslation();
@@ -182,7 +191,7 @@ export const PlatformControlPage = () => {
             <Field
               label="Admin email"
               type="email"
-              autoComplete="username"
+              autoComplete="email"
               required
               value={form.email}
               onChange={(event) => setForm({ ...form, email: event.target.value })}
@@ -619,7 +628,7 @@ const OrganizationRequestPage = () => {
           <label className="field">
             <span>Organization password</span>
             <span className="password-input-wrap">
-              <input type={passwordVisible ? "text" : "password"} autoComplete="new-password" required value={form.password} onChange={(event) => setField("password", event.target.value)} />
+              <input type={passwordVisible ? "text" : "password"} autoComplete="off" required value={form.password} onChange={(event) => setField("password", event.target.value)} />
               <button className="password-visibility-toggle" type="button" aria-label={`${passwordVisible ? "Hide" : "Show"} organization password`} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((visible) => !visible)}>{passwordVisible ? "Hide" : "Show"}</button>
             </span>
             <small>At least 8 characters with uppercase, lowercase, a number, and one of @$!%*?&. This is the password used with your organization code.</small>
@@ -631,7 +640,7 @@ const OrganizationRequestPage = () => {
           <label className="field">
             <span>Confirm password</span>
             <span className="password-input-wrap">
-              <input type={confirmPasswordVisible ? "text" : "password"} autoComplete="new-password" required value={form.confirmPassword} onChange={(event) => setField("confirmPassword", event.target.value)} />
+              <input type={confirmPasswordVisible ? "text" : "password"} autoComplete="off" required value={form.confirmPassword} onChange={(event) => setField("confirmPassword", event.target.value)} />
               <button className="password-visibility-toggle" type="button" aria-label={`${confirmPasswordVisible ? "Hide" : "Show"} password confirmation`} aria-pressed={confirmPasswordVisible} onClick={() => setConfirmPasswordVisible((visible) => !visible)}>{confirmPasswordVisible ? "Hide" : "Show"}</button>
             </span>
           </label>
@@ -753,6 +762,7 @@ export const OrganizationActivationPage = () => {
 export const OrganizationLoginPage = () => {
   const { loginOrganization } = useAuth();
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
   const [form, setForm] = useState({ organizationCode: "", email: "" });
   const [challengeId, setChallengeId] = useState("");
   const [otp, setOtp] = useState("");
@@ -836,50 +846,68 @@ export const OrganizationLoginPage = () => {
         : "Enter the six-digit OTP sent to the verified official organization email."}
       footnote={<Link to="/login">Passenger / Driver sign in</Link>}
     >
-      {step === "credentials" ? (
-        <form className="form-stack" onSubmit={requestOtp}>
-          <Notice>{error || notice}</Notice>
-          <Field label="AVONEX Organization Code" autoComplete="username" required maxLength={128} value={form.organizationCode} onChange={(event) => setForm({ ...form, organizationCode: event.target.value })} />
-          <Field label="Official Organization Email" type="email" autoComplete="email" required maxLength={254} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
-          <Button type="submit" disabled={busy}>
-            {busy ? "Sending OTP..." : "Send OTP"}
-          </Button>
-        </form>
-      ) : (
-        <form className="form-stack" onSubmit={verifyOtp}>
-          <Notice>{error || notice}</Notice>
-          <Field
-            label="Six-digit Email OTP"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]{6}"
-            maxLength={6}
-            required
-            value={otp}
-            onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))}
-          />
-          <Button type="submit" disabled={busy || otp.length !== 6}>
-            {busy ? "Verifying OTP..." : "Verify OTP and Sign In"}
-          </Button>
-          <Button type="button" variant="outline" disabled={busy || resendCountdown > 0} onClick={resendOtp}>
-            {resendCountdown > 0 ? `Resend OTP in ${resendCountdown}s` : "Resend OTP"}
-          </Button>
-          <button
-            type="button"
-            className="text-button centered"
-            disabled={busy}
-            onClick={() => {
-              setStep("credentials");
-              setChallengeId("");
-              setOtp("");
-              setError("");
-              setNotice("");
-            }}
+      <AnimatePresence mode="wait" initial={false}>
+        {step === "credentials" ? (
+          <motion.form
+            key="organization-credentials"
+            className="form-stack"
+            onSubmit={requestOtp}
+            initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduceMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
+            transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
           >
-            Use different organization details
-          </button>
-        </form>
-      )}
+            <Notice>{error || notice}</Notice>
+            <Field label="AVONEX Organization Code" autoComplete="username" required maxLength={128} value={form.organizationCode} onChange={(event) => setForm({ ...form, organizationCode: event.target.value })} />
+            <Field label="Official Organization Email" type="email" autoComplete="email" required maxLength={254} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
+            <Button type="submit" disabled={busy}>
+              {busy ? "Sending OTP..." : "Send OTP"}
+            </Button>
+          </motion.form>
+        ) : (
+          <motion.form
+            key="organization-otp"
+            className="form-stack"
+            onSubmit={verifyOtp}
+            initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduceMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
+            transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <Notice>{error || notice}</Notice>
+            <Field
+              label="Six-digit Email OTP"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              required
+              value={otp}
+              onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))}
+            />
+            <Button type="submit" disabled={busy || otp.length !== 6}>
+              {busy ? "Verifying OTP..." : "Verify OTP and Sign In"}
+            </Button>
+            <Button type="button" variant="outline" disabled={busy || resendCountdown > 0} onClick={resendOtp}>
+              {resendCountdown > 0 ? `Resend OTP in ${resendCountdown}s` : "Resend OTP"}
+            </Button>
+            <button
+              type="button"
+              className="text-button centered"
+              disabled={busy}
+              onClick={() => {
+                setStep("credentials");
+                setChallengeId("");
+                setOtp("");
+                setError("");
+                setNotice("");
+              }}
+            >
+              Use different organization details
+            </button>
+          </motion.form>
+        )}
+      </AnimatePresence>
     </AuthShell>
   );
 };

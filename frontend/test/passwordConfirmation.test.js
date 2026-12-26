@@ -25,12 +25,24 @@ test("password confirmation accepts matching values and waits for required field
 test("Passenger and Driver registration render both independently visible password fields", async () => {
   const previousDocument = globalThis.document;
   globalThis.document = { documentElement: { lang: "en" } };
+  const testThemePlugin = {
+    name: "test-theme-context",
+    enforce: "pre",
+    resolveId(source) {
+      return source === "../context/ThemeContext" ? "\0test-theme-context" : null;
+    },
+    load(id) {
+      return id === "\0test-theme-context"
+        ? 'export const useTheme = () => ({ resolvedTheme: "dark" });'
+        : null;
+    },
+  };
   let vite;
   try {
     vite = await createServer({
       root: process.cwd(),
       configFile: false,
-      plugins: [react()],
+      plugins: [testThemePlugin, react()],
       server: { middlewareMode: true },
       appType: "custom",
       logLevel: "silent",
@@ -64,6 +76,10 @@ test("Passenger and Driver registration render both independently visible passwo
       assert.ok(passwordIndex < confirmationIndex, `${role} confirmation is below password`);
       assert.match(markup, /aria-label="Show password"/);
       assert.match(markup, /aria-label="Show password confirmation"/);
+      assert.match(markup, /autoComplete="name"/);
+      assert.match(markup, /autoComplete="email"/);
+      assert.match(markup, /autoComplete="tel"/);
+      assert.match(markup, /autoComplete="off"/);
     }
   } finally {
     if (vite) await vite.close();

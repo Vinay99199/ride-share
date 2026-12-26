@@ -15,7 +15,7 @@ const passwordRules = [
 const strongPassword =
   /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
 
-const PasswordField = ({ label, value, onChange, autoComplete, visible, onToggle, ...inputProps }) => {
+const PasswordField = ({ label, value, onChange, visible, onToggle, ...inputProps }) => {
   const inputId = useId();
   return (
     <div className="field">
@@ -25,7 +25,7 @@ const PasswordField = ({ label, value, onChange, autoComplete, visible, onToggle
           {...inputProps}
           id={inputId}
           type={visible ? "text" : "password"}
-          autoComplete={autoComplete}
+          autoComplete="off"
           value={value}
           onChange={onChange}
         />

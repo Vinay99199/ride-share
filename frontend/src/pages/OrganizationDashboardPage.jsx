@@ -16,6 +16,12 @@ import {
   Table,
   SelectField,
 } from "../components/UI";
+import {
+  AnimatedCounter,
+  ScrollReveal,
+  StaggerGroup,
+  StaggerItem,
+} from "../components/Motion";
 import { OrganizationLogo } from "../components/VisualAssets";
 import ImageManagementPanel from "../components/ImageManagementPanel";
 import { useAuth } from "../context/AuthContext";
@@ -499,14 +505,14 @@ const OrganizationDashboardPage = () => {
                     <div><span>Status</span><Status value={overview.organization.approvalStatus} /></div>
                   </div>
                 </Panel>
-                <div className="admin-stats-grid">
+                <StaggerGroup className="admin-stats-grid">
                   {Object.entries(overview.statistics).map(([label, value]) => (
-                    <Panel key={label} className="stat-card">
+                    <StaggerItem as="section" key={label} className="panel stat-card">
                       <span>{label.replaceAll(/([A-Z])/g, " $1")}</span>
-                      <strong>{typeof value === "number" ? value.toLocaleString() : value}</strong>
-                    </Panel>
+                      <strong>{typeof value === "number" ? <AnimatedCounter value={value} /> : value}</strong>
+                    </StaggerItem>
                   ))}
-                </div>
+                </StaggerGroup>
                 <div className="inline-actions">
                   {permissions.includes("analytics.export") && ["members", "drivers", "rides", "bookings", "complaints", "monthly"].map((type) => (
                     <Button key={type} type="button" variant="outline" className="button-small" onClick={() => exportReport(type)}>
@@ -535,7 +541,7 @@ const OrganizationDashboardPage = () => {
                   </div>
                 </Panel>
                 {analytics.trends?.length || analytics.memberRegistrations?.length || analytics.rideStatusDistribution?.length ? (
-                  <div className="analytics-chart-grid">
+                  <ScrollReveal className="analytics-chart-grid">
                     <Panel title="Ride and booking trends">
                       {analytics.trends?.length ? (
                         <div className="analytics-chart" role="img" aria-label="Ride and booking trends chart">
@@ -619,7 +625,7 @@ const OrganizationDashboardPage = () => {
                         </div>
                       ) : <EmptyState title="No ride status data" />}
                     </Panel>
-                  </div>
+                  </ScrollReveal>
                 ) : (
                   <EmptyState title="No analytics available" description="Try another date range or add organization activity." />
                 )}
@@ -1023,7 +1029,7 @@ const OrganizationDashboardPage = () => {
                   </div>
                   <div className="form-row">
                     <Field label="Support email" type="email" value={settings.supportEmail} disabled={!canUpdateSettings} onChange={(event) => setSettings({ ...settings, supportEmail: event.target.value })} />
-                    <Field label="Contact phone" value={settings.contactPhone} disabled={!canUpdateSettings} onChange={(event) => setSettings({ ...settings, contactPhone: event.target.value })} />
+                    <Field label="Contact phone" type="tel" value={settings.contactPhone} disabled={!canUpdateSettings} onChange={(event) => setSettings({ ...settings, contactPhone: event.target.value })} />
                   </div>
                   <Field label="Address" value={settings.address} disabled={!canUpdateSettings} onChange={(event) => setSettings({ ...settings, address: event.target.value })} />
                   <div className="form-row">

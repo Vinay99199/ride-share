@@ -27,6 +27,7 @@ import {
   rideLocation,
 } from "../components/UI";
 import { useAuth, userId } from "../context/AuthContext";
+import { getProfileHomeLocation } from "../utils/profileLocation";
 
 const initialSearch = {
   pickupLng: "",
@@ -275,7 +276,7 @@ export const CreateRidePage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [form, setForm] = useState({
-    pickupLocation: null,
+    pickupLocation: getProfileHomeLocation(user),
     dropLocation: null,
     departureTime: "",
     totalSeats: "1",
@@ -284,6 +285,21 @@ export const CreateRidePage = () => {
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const homeLocation = getProfileHomeLocation(user);
+    if (homeLocation) {
+      setForm((current) => ({
+        ...current,
+        pickupLocation: current.pickupLocation || homeLocation,
+      }));
+    }
+  }, [
+    user?.homeLocation?.coordinates?.[0],
+    user?.homeLocation?.coordinates?.[1],
+    user?.homeLocationName,
+    user?.homeAddress,
+  ]);
 
   const update = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
   const submit = async (event) => {

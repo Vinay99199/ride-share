@@ -9,6 +9,7 @@ import ThemeSwitcher from "./ThemeSwitcher";
 import Footer from "./Footer";
 import SidebarIcon from "./SidebarIcon";
 import { UserAvatar } from "./VisualAssets";
+import { RouteTransition, ToastNotification } from "./Motion";
 
 const links = [
   ["/platform-control/profile", "Profile"],
@@ -155,26 +156,18 @@ const PlatformControlLayout = () => {
               Notification status could not be refreshed: {notificationError}
             </div>
           )}
-          <Outlet />
+          <RouteTransition routeKey={location.pathname}>
+            <Outlet />
+          </RouteTransition>
         </main>
       </div>
       <Footer variant="platformOwner" />
-      {toast && (
-        <button className="toast-card" onClick={openNotifications} type="button">
-          <span className="toast-kicker">{t("common.ui.labels.newNotification")}</span>
-          <strong>{toast.title}</strong>
-          <span>{toast.message}</span>
-          <span
-            className="toast-close"
-            onClick={(event) => {
-              event.stopPropagation();
-              dismissToast();
-            }}
-          >
-            ×
-          </span>
-        </button>
-      )}
+      <ToastNotification
+        toast={toast}
+        onClick={openNotifications}
+        onDismiss={dismissToast}
+        label={t("common.ui.labels.newNotification")}
+      />
     </div>
   );
 };

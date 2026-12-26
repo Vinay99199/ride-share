@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "../context/ThemeContext";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 const OPTIONS = [
   { value: "light", labelKey: "common.themeLight" },
@@ -37,6 +38,7 @@ const ThemeSwitcher = ({ compact = false }) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef(null);
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
     if (!compact || !open) return undefined;
@@ -69,11 +71,17 @@ const ThemeSwitcher = ({ compact = false }) => {
           <ThemeIcon theme={theme} />
           <span className="theme-switcher-chevron" aria-hidden="true">⌄</span>
         </button>
-        {open && (
-          <div
+        <AnimatePresence>
+          {open && (
+          <motion.div
+            key="theme-menu"
             className="theme-switcher-menu"
             role="group"
             aria-label={t("common.themePreference")}
+            initial={reduceMotion ? false : { opacity: 0, y: -5, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduceMotion ? { opacity: 1 } : { opacity: 0, y: -4, scale: 0.98 }}
+            transition={{ duration: reduceMotion ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
           >
             {OPTIONS.map((option) => (
               <button
@@ -95,8 +103,9 @@ const ThemeSwitcher = ({ compact = false }) => {
                 )}
               </button>
             ))}
-          </div>
-        )}
+          </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     );
   }
